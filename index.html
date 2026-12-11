@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How ML-DSA works: the lattice signature a Solana program can verify</title>
+<style>
+  :root {
+    --ink: #16181d; --ink-2: #4a4f5a; --muted: #80858f; --rule: #e6e7ea; --wash: #f6f7f9;
+    --accent: #3451d1; --accent-wash: #eef1fd; --pos: #1f7a46; --neg: #c2410c;
+    --serif: "Charter", "Iowan Old Style", "Source Serif Pro", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 19px/1.62 var(--serif); }
+  .progress { position: fixed; inset: 0 0 auto 0; height: 3px; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); z-index: 10; }
+  main { max-width: 700px; margin: 0 auto; padding: 72px 24px 120px; }
+  header .label { font: 600 13px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font: 700 44px/1.12 var(--sans); letter-spacing: -.02em; margin: 14px 0 16px; }
+  header .meta { font: 15px/1.4 var(--sans); color: var(--muted); margin-bottom: 40px; }
+  h2 { font: 700 27px/1.25 var(--sans); letter-spacing: -.01em; margin: 64px 0 12px; }
+  h3 { font: 650 20px/1.3 var(--sans); margin: 40px 0 8px; }
+  p { margin: 0 0 20px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  em.skip { display: block; color: var(--ink-2); font-size: 17px; margin-bottom: 20px; }
+  blockquote { margin: 0 0 24px; padding: 4px 0 4px 18px; border-left: 3px solid var(--rule); color: var(--ink-2); }
+  code { font: 0.84em var(--mono); background: var(--wash); padding: 1px 5px; border-radius: 4px; }
+  pre { font: 14.5px/1.55 var(--mono); background: var(--wash); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; overflow-x: auto; margin: 0 0 24px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  ol, ul { margin: 0 0 22px; padding-left: 26px; } li { margin: 6px 0; }
+  hr { border: 0; border-top: 1px solid var(--rule); margin: 56px 0 28px; }
+  .math { font-style: italic; }
+  table { width: 100%; border-collapse: collapse; font: 15.5px/1.4 var(--sans); margin: 0 0 26px; }
+  th, td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--rule); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 600; color: var(--ink-2); font-size: 13.5px; }
+  td.num { font-variant-numeric: tabular-nums; }
+
+  /* Figures and widgets */
+  figure { margin: 8px 0 34px; }
+  figcaption { font: 14.5px/1.5 var(--sans); color: var(--ink-2); margin-top: 12px; }
+  figcaption b { color: var(--ink); }
+  .widget { border: 1px solid var(--rule); border-radius: 14px; padding: 20px 20px 18px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04); font-family: var(--sans); }
+  .widget .head { font: 600 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .widget label { font-size: 14px; color: var(--ink-2); }
+  .widget input[type=text] { font: 15px var(--mono); padding: 8px 10px; border: 1px solid #d5d7dc; border-radius: 8px; width: 100%; outline: none; }
+  .widget input[type=text]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+  .widget input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid #d5d7dc; border-radius: 8px; overflow: hidden; }
+  .seg button { font: 500 13px var(--sans); border: 0; background: #fff; padding: 6px 11px; cursor: pointer; color: var(--ink-2); }
+  .seg button + button { border-left: 1px solid #e3e5e8; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .btn { font: 500 13.5px var(--sans); border: 1px solid #d5d7dc; background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .hex { font: 13px/1.6 var(--mono); color: var(--ink-2); word-break: break-all; }
+  .stat { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 14px; font-size: 13.5px; color: var(--ink-2); }
+  .stat b { display: block; font: 600 19px/1.2 var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  .cands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 14px; }
+  .cand { font: 12.5px/1.3 var(--mono); padding: 7px 8px; border-radius: 7px; background: var(--wash); border: 1px solid var(--rule); }
+  .cand small { display: block; color: var(--muted); font-size: 11px; }
+  .cand.ok b { color: var(--ink); } .cand.no { background: #fff4ed; border-color: #fed7c3; } .cand.no b { color: var(--neg); text-decoration: line-through; }
+
+  .ball { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin-top: 14px; }
+  .ball span { aspect-ratio: 1; border-radius: 4px; background: var(--wash); display: grid; place-items: center; font: 600 11px var(--mono); color: transparent; transition: background .25s, color .25s; }
+  .ball span.p { background: #d7efe0; color: var(--pos); } .ball span.n { background: #fde0d0; color: var(--neg); }
+
+  .buckets { position: relative; height: 54px; margin: 18px 0 6px; }
+  .buckets .bk { position: absolute; top: 14px; height: 26px; border-right: 1px solid #fff; background: var(--wash); }
+  .buckets .bk.cur { background: var(--accent-wash); }
+  .buckets .bk.alt { background: #fde0d0; }
+  .buckets .mk { position: absolute; top: 6px; width: 2px; height: 42px; background: var(--accent); }
+  .buckets .mk.noise { background: var(--neg); }
+  .axis { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); }
+
+  .bytemap { display: flex; height: 46px; border-radius: 9px; overflow: hidden; margin-top: 6px; gap: 2px; }
+  .bytemap div { display: grid; place-items: center; font: 600 12px var(--sans); color: #fff; cursor: default; min-width: 0; white-space: nowrap; }
+  .bytemap div:hover { filter: brightness(1.08); }
+  .bm-note { min-height: 46px; font: 14px/1.45 var(--sans); color: var(--ink-2); margin-top: 12px; }
+  .bm-note b { color: var(--ink); }
+
+  svg text { font-family: var(--sans); }
+  .footer-note { font-style: italic; color: var(--ink-2); }
+  @media (max-width: 640px) { body { font-size: 17.5px; } h1 { font-size: 34px; } .cands { grid-template-columns: repeat(2, 1fr); } }
+</style>
+<link rel="stylesheet" href="tutor.css">
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<main>
+<header>
+  <div class="label">Post-quantum · FIPS 204</div>
+  <h1>How ML-DSA works: the lattice signature a Solana program can verify</h1>
+  <div class="meta">A walk through FIPS 204, with live examples · about 20 minutes</div>
+</header>
+
+<p>Every Solana account today is protected by an Ed25519 signature, and Ed25519 rests on one math problem being hard to solve. A large enough quantum computer would solve it easily. It does not exist yet, but keys signed today live for years, so the question is no longer whether to move to post-quantum signatures but which one.</p>
+<p>In August 2024 NIST standardized two. One, SLH-DSA, is built from nothing but hash functions; it is easy to trust and has large, slow signatures. The other, <b>ML-DSA</b> (FIPS 204), is built from lattices: its signatures are a third the size, it signs and verifies quickly, and it is the one most systems will reach for first. It is now verifiable inside a Solana program, in about a fifth of a transaction's compute budget.</p>
+<p>So how does ML-DSA work? This article explains it for anyone who remembers a little school algebra. (It is not an implementer's guide: it takes shortcuts an implementation cannot.)</p>
+
+<p>This page also teaches. It starts by asking four questions to see what you already know, ends each section with one question, brings earlier ideas back without warning, and keeps a skill map in the corner. When you get something wrong, it asks a narrower question rather than giving the answer.</p>
+<div class="tutor-slot" data-mode="diagnostic"></div>
+
+<h2 id="lattices" data-skill="lwe">A puzzle with a little noise</h2>
+<em class="skip">(Already know Learning With Errors? Skip ahead to <a href="#keys">A public key from 32 bytes</a>.)</em>
+<p>Here is a puzzle. I am thinking of three numbers, call them <span class="math">a</span>, <span class="math">b</span> and <span class="math">c</span>, and I give you four clues:</p>
+<pre><code>2a + 3b +  c = 23
+ a + 4b + 2c = 27
+3a +  b + 5c = 24
+4a + 2b +  c = 24</code></pre>
+<p>You can solve this. Subtract one clue from another to make a number disappear, repeat until one is left, and work back: <span class="math">a</span> = 3, <span class="math">b</span> = 5, <span class="math">c</span> = 2. It is what you did at school, and a computer does it in an instant even with thousands of unknowns.</p>
+<p>Now I make it harder. I add a small error to each answer, one or two up or down, and I do not tell you which:</p>
+<pre><code>2a + 3b +  c = 24     ← really 23
+ a + 4b + 2c = 26     ← really 27
+3a +  b + 5c = 22     ← really 24
+4a + 2b +  c = 25     ← really 24</code></pre>
+<p>Try the same trick. Every time you subtract one clue from another, you also subtract their errors, and you do not know what they are. Each step adds more uncertainty, and after a few steps the answer could be almost anything. With three numbers you can still try every possibility. With a thousand of them, there are more possibilities than atoms in the universe, and nobody knows a shortcut, on an ordinary computer or a quantum one. Cryptographers call this problem <a href="https://en.wikipedia.org/wiki/Learning_with_errors">Learning With Errors</a>, and it is what ML-DSA is built on.</p>
+<p>ML-DSA plays exactly this game, and gives each part of the puzzle a letter:</p>
+<ul>
+  <li><span class="math">A</span> is the table of clue weights: the 2, 3, 1 of the first clue, the 1, 4, 2 of the second, and so on. Everyone sees it.</li>
+  <li><span class="math">s₁</span> is the list of secret numbers, our <span class="math">a</span>, <span class="math">b</span>, <span class="math">c</span>.</li>
+  <li><span class="math">s₂</span> is the list of errors, our +1, −1, −2, +1.</li>
+  <li><span class="math">t</span> is the list of answers you were given, our 24, 26, 22, 25. Everyone sees it.</li>
+</ul>
+<p>Written in one line, the four clues say: weigh the secret numbers by the table, then add the errors.</p>
+<pre><code>t = A·s₁ + s₂</code></pre>
+<p>In ML-DSA the secret numbers and the errors are both tiny, between −2 and 2, which keeps everything fast.</p>
+<p>Anyone can see <span class="math">A</span> and <span class="math">t</span>, and they do not give away <span class="math">s₁</span>. That is already a key pair: the public key is <span class="math">(A, t)</span>, the secret key is <span class="math">(s₁, s₂)</span>. The rest of this article turns it into a signature, and makes it small.</p>
+<p>One more detail: ML-DSA does all its arithmetic on a clock. Not a 12-hour clock but one with <span class="math">q</span> = 8,380,417 positions: count past the last and you are back at zero, the way 11 o'clock plus three hours is 2 o'clock. That keeps every number the same size, however much you add or multiply.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-lwe"></div>
+
+<h2 id="rings" data-skill="rings">From numbers to lists of numbers</h2>
+<p>To be secure, the puzzle needs about a thousand secret numbers, so the table <span class="math">A</span> would be a thousand rows by a thousand columns: a million numbers in every public key. ML-DSA shrinks that with a trick. Each entry of the table is not one number but a list of 256, which mathematicians call a <b>polynomial</b> (its numbers are its <b>coefficients</b>), and a 4 × 4 table of such lists does the work of the big one.</p>
+<p>The trick only works because of how two lists are multiplied: every number in one meets every number in the other, and whatever would run off the end of the list wraps around to the front with its sign flipped. The simplest case shows it. Multiplying a list by "shift by one" moves every number one place along, and the last one comes back at the front, negated:</p>
+<pre><code>[ 1,  0,  0,  5 ]   shifted by one
+→ [ −5,  1,  0,  0 ]       (the 5 fell off the end and came back as −5)</code></pre>
+<p>That wrap-around mixes every part of a secret into every part of the answer, which is what lets 16 small lists stand in for a million numbers. One list is 256 numbers of 23 bits each: 736 bytes. It is the unit everything in ML-DSA is made of.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-rings"></div>
+
+<h2 id="keys" data-skill="expand">A public key from 32 bytes</h2>
+<p>Even as lists, <span class="math">A</span> is 16 of them, about 12 KB. ML-DSA never sends it. The public key carries a 32-byte seed <span class="math">ρ</span> instead, and anyone can grow <span class="math">A</span> from it with SHAKE128, an extendable-output hash: you put bytes in and can read as many pseudorandom bytes out as you like.</p>
+<p>Each entry <span class="math">A[i][j]</span> hashes <span class="math">ρ</span> followed by the two indices. The output is read three bytes at a time; each group gives a 23-bit candidate, which is kept if it is below <span class="math">q</span> and skipped otherwise. This is called rejection sampling, and since <span class="math">q</span> is so close to 2²³, only about one candidate in a thousand is skipped. Try it: type any text and it becomes the seed.</p>
+
+<figure>
+<div class="widget" id="expand">
+  <div class="head"><span>ExpandA · SHAKE128, live</span><span id="exp-pos">A[0][0]</span></div>
+  <label for="exp-in">Seed text (hashed to a 32-byte ρ)</label>
+  <input type="text" id="exp-in" value="solana" spellcheck="false">
+  <div class="hex" id="exp-rho" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:12px">
+    <label>Row <span class="seg" id="exp-i"></span></label>
+    <label>Column <span class="seg" id="exp-j"></span></label>
+  </div>
+  <div class="cands" id="exp-cands"></div>
+  <div class="stat">
+    <div><b id="exp-n">–</b>candidates read</div>
+    <div><b id="exp-r">–</b>rejected</div>
+    <div><b id="exp-p">–</b>Keccak permutations</div>
+  </div>
+</div>
+<figcaption><b>Growing one entry of A.</b> The first twelve 23-bit candidates read from <code>SHAKE128(ρ ‖ j ‖ i)</code>, and how many it took to collect all 256 coefficients. A rejected candidate, when one appears, is struck through: it was ≥ <span class="math">q</span>. Change the seed and every entry changes; keep it and anyone recomputes the same matrix.</figcaption>
+</figure>
+
+<p>The secret <span class="math">s₁</span> and <span class="math">s₂</span> are four polynomials each, with coefficients between −2 and 2. Alice computes <span class="math">t</span> = <span class="math">A·s₁ + s₂</span>, and then makes it smaller: each coefficient of <span class="math">t</span> is split into its top 10 bits, <span class="math">t₁</span>, and its bottom 13, <span class="math">t₀</span>. Only <span class="math">t₁</span> is published. So the public key is</p>
+<pre><code>ρ    32 bytes
+t₁   4 polynomials × 256 coefficients × 10 bits = 1,280 bytes
+     ─────────────────────────────────────────────────────
+     1,312 bytes</code></pre>
+<p>That is 41 times larger than an Ed25519 public key, and about the size of one Solana transaction. Dropping <span class="math">t₀</span> will cost the verifier a little precision; we will see how the signature pays it back.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-expand"></div>
+<div class="tutor-slot" data-mode="review"></div>
+
+<h2 id="signing" data-skill="sign">Signing: commit, challenge, respond</h2>
+<p>How can Alice prove she knows <span class="math">s₁</span> without revealing it? Picture a three-step game. Alice commits to something random; Bob challenges her with a random question; Alice answers in a way only someone with the secret could, and that hides the secret behind the randomness she committed to. This shape is called an identification protocol. Make the challenge a hash of the commitment and the message instead of Bob's question, and it becomes a signature anyone can check later. That step is the Fiat–Shamir transform.</p>
+<p>In ML-DSA the three steps are:</p>
+<ol>
+  <li><b>Commit.</b> Alice picks a fresh random <span class="math">y</span>, with large coefficients (up to <span class="math">γ₁</span> = 131,072), and computes <span class="math">w = A·y</span>. She keeps only the high bits of <span class="math">w</span>, called <span class="math">w₁</span>.</li>
+  <li><b>Challenge.</b> She hashes the message with <span class="math">w₁</span> into 32 bytes, <span class="math">c̃</span>, and expands that into a challenge polynomial <span class="math">c</span>.</li>
+  <li><b>Respond.</b> She computes <span class="math">z = y + c·s₁</span>.</li>
+</ol>
+<p>The challenge is a peculiar polynomial: exactly 39 of its 256 coefficients are +1 or −1, and the rest are zero. That keeps <span class="math">c·s₁</span> small, while leaving about 2¹⁹² possible challenges, far too many to guess. Here is the one your message would get:</p>
+
+<figure>
+<div class="widget" id="ball">
+  <div class="head"><span>SampleInBall · SHAKE256, live</span><button class="btn" id="ball-go">Replay</button></div>
+  <label for="ball-in">Message (hashed to a 32-byte c̃)</label>
+  <input type="text" id="ball-in" value="transfer 1 SOL to bob" spellcheck="false">
+  <div class="ball" id="ball-grid"></div>
+  <div class="stat"><div><b id="ball-pos">–</b>coefficients +1</div><div><b id="ball-neg">–</b>coefficients −1</div><div><b>217</b>zeros</div></div>
+</div>
+<figcaption><b>The challenge c.</b> 256 coefficients, of which exactly 39 are ±1. <code>SHAKE256(c̃)</code> gives 64 sign bits, then one byte per position: walking <span class="math">i</span> from 217 to 255, a byte <span class="math">b</span> ≤ <span class="math">i</span> picks a slot, which swaps into place. (In a real signature <span class="math">c̃</span> hashes <span class="math">μ</span> and <span class="math">w₁</span>, not the message alone.)</figcaption>
+</figure>
+
+<h3>Why Alice sometimes starts over</h3>
+<p>There is a catch. <span class="math">z = y + c·s₁</span>, and <span class="math">c·s₁</span> has coefficients up to <span class="math">β</span> = 39 × 2 = 78. If <span class="math">y</span> happened to sit near the edge of its range, the edge of <span class="math">z</span> would lean in the direction of <span class="math">c·s₁</span>, and enough signatures would sketch out the secret. So Alice checks: if any coefficient of <span class="math">z</span> is at or beyond <span class="math">γ₁ − β</span> = 130,994, she throws everything away and starts again with a new <span class="math">y</span>. What she publishes is then uniform in a box that does not depend on <span class="math">s₁</span> at all.</p>
+<p>This is why the scheme is sometimes described as "Fiat–Shamir with aborts". For ML-DSA-44 a signature takes 4.25 attempts on average. The verifier never sees the attempts, only the result, and it checks the same bound: a <span class="math">z</span> with a coefficient past 130,994 is rejected outright.</p>
+
+<h3>Why the verifier can recompute w</h3>
+<p>Bob has <span class="math">A</span>, <span class="math">t</span>, <span class="math">c</span> and <span class="math">z</span>. Watch what happens when he computes <span class="math">A·z − c·t</span>:</p>
+<pre><code>A·z − c·t  =  A·(y + c·s₁) − c·(A·s₁ + s₂)
+           =  A·y + c·A·s₁ − c·A·s₁ − c·s₂
+           =  w − c·s₂</code></pre>
+<p>The secret cancels out, and what remains is Alice's commitment <span class="math">w</span>, off by <span class="math">c·s₂</span>, which is at most 78 in each coefficient. Since the hash only ever saw the high bits of <span class="math">w</span>, a small error should not matter. Should not, almost.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-sign"></div>
+
+<h2 id="hints" data-skill="hints">Rounding, and the hints that fix it</h2>
+<p>"High bits" in ML-DSA means: cut the range 0 to <span class="math">q</span> into 44 buckets of width 190,464, and keep the bucket number. A coefficient in the middle of a bucket can move by 78, or by the larger error that comes from the dropped <span class="math">t₀</span>, and stay where it is. A coefficient near the edge can fall into the next bucket, and then Bob's <span class="math">w₁</span> differs from Alice's, the hash differs, and a perfectly good signature fails.</p>
+<p>So Alice, who knows both sides, adds a <b>hint</b>: one bit per coefficient that says "the true bucket is the neighbour, in the direction of the remainder". Slide the coefficient below, and turn on the noise, to see when it is needed:</p>
+
+<figure>
+<div class="widget" id="hint">
+  <div class="head"><span>Decompose and UseHint</span><span id="hint-state"></span></div>
+  <label>Alice's coefficient <span class="math">w</span>: <b id="hint-w" style="font-family:var(--mono)"></b></label>
+  <input type="range" id="hint-slider" min="0" max="8380416" value="476150">
+  <label>Bob's error <span class="math">−c·s₂</span>: <b id="hint-e" style="font-family:var(--mono)"></b></label>
+  <input type="range" id="hint-noise" min="-78" max="78" value="70">
+  <div class="buckets" id="hint-buckets"></div>
+  <div class="axis"><span>0</span><span>q − 1 = 8,380,416</span></div>
+  <div class="stat">
+    <div><b id="hint-a1">–</b>Alice's bucket</div>
+    <div><b id="hint-b1">–</b>Bob's bucket</div>
+    <div><b id="hint-h">–</b>hint bit</div>
+    <div><b id="hint-u">–</b>Bob after UseHint</div>
+  </div>
+</div>
+<figcaption><b>Buckets of width 2γ₂ = 190,464.</b> The view zooms on three buckets around Alice's coefficient. When Bob's value lands in a different bucket, the hint is 1 and <code>UseHint</code> moves him one bucket toward his remainder's sign, landing on Alice's. In a real signature only a handful of the 1,024 coefficients need it.</figcaption>
+</figure>
+
+<p>Hints are rare, so they are stored as a list of positions rather than 1,024 bits: at most <span class="math">ω</span> = 80 positions plus one count per polynomial, 84 bytes. The encoding is strict. Positions must increase, unused slots must be zero, and a verifier must reject anything else, otherwise one valid signature could be rewritten into another valid one with the same meaning.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-hints"></div>
+<div class="tutor-slot" data-mode="review"></div>
+
+<h2 id="signature" data-skill="verify">The anatomy of a signature</h2>
+<p>An ML-DSA-44 signature is then just three things laid end to end. Hover over each part.</p>
+
+<figure>
+<div class="widget">
+  <div class="head"><span>ML-DSA-44 signature · 2,420 bytes</span></div>
+  <div class="bytemap" id="bytemap"></div>
+  <div class="bm-note" id="bm-note">Hover over a part of the signature.</div>
+</div>
+<figcaption><b>c̃ ‖ z ‖ h.</b> Widths are to scale. Most of the signature is <span class="math">z</span>: 1,024 coefficients that each fit in 18 bits because they are bounded by <span class="math">γ₁</span>.</figcaption>
+</figure>
+
+<p>And verification, the part a Solana program runs, is five steps:</p>
+<ol>
+  <li>Check every coefficient of <span class="math">z</span> is inside ±130,994, and that the hint encoding is canonical.</li>
+  <li>Grow <span class="math">A</span> from <span class="math">ρ</span>, and the challenge <span class="math">c</span> from <span class="math">c̃</span>.</li>
+  <li>Compute <span class="math">A·z − c·t₁·2¹³</span>: the matrix product, with <span class="math">t₁</span> shifted back into place.</li>
+  <li>Round to buckets and apply the hints, giving <span class="math">w₁′</span>.</li>
+  <li>Hash the message representative <span class="math">μ</span> with <span class="math">w₁′</span>, and accept only if the result equals <span class="math">c̃</span>.</li>
+</ol>
+<p>Step 5 is the whole signature in one comparison. If <span class="math">z</span> were forged, <span class="math">w₁′</span> would not be the commitment Alice hashed, and 32 bytes of SHAKE256 output would have to match by chance: one in 2²⁵⁶.</p>
+
+<h3>Multiplying 256 coefficients quickly</h3>
+<p>Step 3 is sixteen polynomial products, and multiplying two polynomials the schoolbook way takes 65,536 multiplications. ML-DSA uses a shortcut, the Number-Theoretic Transform: a cousin of the fast Fourier transform that audio and image software use everywhere, working on the clock instead of on ordinary numbers. It rewrites each list so that multiplying two of them is just multiplying matching positions, 256 multiplications instead of 65,536, and the rewriting itself is cheap. The shortcut only works for a few special clock sizes, which is why the standard picks the odd-looking <span class="math">q</span> = 8,380,417.</p>
+
+<div class="tutor-slot" data-mode="check" data-q="c-verify"></div>
+
+<h2 id="security">How secure, and at what size</h2>
+<p>ML-DSA-44 targets NIST's security category 2: forging a signature should take about as much work as finding a SHA-256 collision. Its security reduces to two lattice problems, Module Learning With Errors (recovering <span class="math">s₁</span> from <span class="math">t</span>) and Module Short Integer Solution (finding a small <span class="math">z</span> that satisfies the verification equation without it). The best known attacks, classical or quantum, are lattice reduction algorithms whose cost grows exponentially with the dimension, here 1,024.</p>
+<p>The price is size. Next to the signatures a Solana validator checks today:</p>
+<table>
+  <thead><tr><th>Scheme</th><th>Public key</th><th>Signature</th><th>Post-quantum</th></tr></thead>
+  <tbody>
+    <tr><td>Ed25519</td><td class="num">32 bytes</td><td class="num">64 bytes</td><td>No</td></tr>
+    <tr><td>ML-DSA-44 (FIPS 204)</td><td class="num">1,312 bytes</td><td class="num">2,420 bytes</td><td>Yes</td></tr>
+    <tr><td>SLH-DSA-SHA2-128s (FIPS 205)</td><td class="num">32 bytes</td><td class="num">7,856 bytes</td><td>Yes</td></tr>
+  </tbody>
+</table>
+<p>A legacy Solana transaction is 1,232 bytes, so an ML-DSA signature alone does not fit in one. The newer v1 transaction format allows 4,096 bytes: enough for the signature and the public key together (3,732 bytes), with a few hundred bytes left for accounts and a short message.</p>
+
+<h2 id="solana">Fitting it in a Solana program</h2>
+<p>The open-source <a href="https://github.com/lgalabru/solana-ml-dsa">solana-ml-dsa</a> crate verifies ML-DSA-44 on chain, and it is a good illustration of how much of the work above is engineering rather than mathematics. A Solana program has 1.4 million compute units per transaction and a 4 KB stack frame, and one polynomial with 64-bit coefficients is 2 KB.</p>
+<ul>
+  <li><b>Prepare the key once.</b> Growing <span class="math">A</span> takes about 80 runs of Keccak, most of the cost of a verification. So the key is "prepared" into a 20,544-byte account: the 16 matrix polynomials and <span class="math">t₁·2¹³</span>, already in the transformed domain. Every later verification reads them instead of recomputing them.</li>
+  <li><b>One polynomial per frame.</b> Verification needs the four <span class="math">z</span> polynomials, <span class="math">c</span>, and a row of <span class="math">w</span> at the same time, which does not fit one frame. The crate nests functions, each owning one polynomial and passing references down, so every frame stays under 4 KB.</li>
+  <li><b>Cheaper arithmetic.</b> Wrapping numbers back around the clock normally needs a division, which is slow on Solana's virtual machine. The crate uses a division-free method (Plantard multiplication), and wraps each row of results once at the end instead of after every multiplication.</li>
+</ul>
+<table>
+  <thead><tr><th>Operation</th><th>Compute units</th><th>Share of 1.4M</th></tr></thead>
+  <tbody>
+    <tr><td>Prepare a key (once)</td><td class="num">1,089,630</td><td class="num">78%</td></tr>
+    <tr><td>Verify with a prepared key</td><td class="num">261,344</td><td class="num">19%</td></tr>
+    <tr><td>Verify from the raw 1,312-byte key</td><td class="num">1,330,684</td><td class="num">95%</td></tr>
+  </tbody>
+</table>
+<p>The crate also offers a variant that swaps SHAKE for TurboSHAKE, a Keccak with half the rounds, which brings a prepared verification to 219,199 units. It needs matching keys and signatures and is no longer FIPS 204, so it only makes sense where both ends are under your control.</p>
+
+<div class="tutor-slot" data-mode="review"></div>
+
+<h2 id="end">So, is it practical?</h2>
+<p>Mostly, yes. Verifying an ML-DSA signature costs about a fifth of a transaction's budget once the key is prepared, and the signature fits in a v1 transaction with room for a message. The expensive part is a one-time setup and a 20 KB account per key. That is far more than an Ed25519 check, which the runtime performs natively, and it will not replace the signatures validators check on every transaction any time soon. But for the keys that matter most, the ones that hold funds for years, a program can already demand a signature a quantum computer cannot forge.</p>
+
+<div class="tutor-slot" data-mode="final"></div>
+
+<hr>
+<p class="footer-note">ML-DSA is specified in <a href="https://doi.org/10.6028/NIST.FIPS.204">FIPS 204</a>. The on-chain verifier discussed here is <a href="https://github.com/lgalabru/solana-ml-dsa">blueshift-gg/solana-ml-dsa</a>, which is not independently audited. The live examples on this page run SHAKE in your browser. The questions follow the method of Jane Street's <a href="https://github.com/janestreet/agent_skills/tree/main/socratic-tutor">socratic-tutor</a> skill; your progress stays in this browser.</p>
+</main>
+<script type="application/json" id="tutor-data">
+{
+ "key": "ml-dsa-v1",
+ "topic": "ML-DSA",
+ "target": 4,
+ "skills": [
+  {
+   "id": "lwe",
+   "name": "Noisy equations"
+  },
+  {
+   "id": "rings",
+   "name": "Polynomials and the clock"
+  },
+  {
+   "id": "expand",
+   "name": "A public key from a seed"
+  },
+  {
+   "id": "sign",
+   "name": "Commit, challenge, respond"
+  },
+  {
+   "id": "hints",
+   "name": "Rounding and hints"
+  },
+  {
+   "id": "verify",
+   "name": "Verifying, sizes, cost"
+  }
+ ],
+ "questions": [
+  {
+   "id": "d1",
+   "skill": "lwe",
+   "role": "diag",
+   "prompt": "Four equations, three unknowns, exact right-hand sides. How does a computer fare?",
+   "choices": [
+    "It solves them instantly",
+    "Only by trying every possible value",
+    "It cannot, the system is overdetermined"
+   ],
+   "answer": 0,
+   "explain": "Eliminate one unknown at a time, as at school. Exact equations are easy, even with thousands of unknowns."
+  },
+  {
+   "id": "d2",
+   "skill": "rings",
+   "role": "diag",
+   "prompt": "On a 12-hour clock, what is 9 o'clock plus 5 hours?",
+   "choices": [
+    "14",
+    "2",
+    "4"
+   ],
+   "answer": 1,
+   "explain": "Past 12 you start again at 0: 9 + 5 = 14 = 12 + 2. ML-DSA does all its arithmetic on a clock like this, with 8,380,417 positions."
+  },
+  {
+   "id": "d3",
+   "skill": "sign",
+   "role": "diag",
+   "prompt": "Who must be able to check a digital signature?",
+   "choices": [
+    "Only the signer",
+    "Anyone who holds the public key",
+    "Anyone who holds the secret key"
+   ],
+   "answer": 1,
+   "explain": "Verification uses only public information. Signing is what needs the secret."
+  },
+  {
+   "id": "d4",
+   "skill": "hints",
+   "role": "diag",
+   "prompt": "You round numbers to the nearest whole number. Where can a tiny error of ±0.02 change the result?",
+   "choices": [
+    "Anywhere",
+    "Near ….5",
+    "Near ….0"
+   ],
+   "answer": 1,
+   "explain": "4.49 and 4.51 round differently; 4.01 and 3.99 do not. Rounding is only fragile near a boundary, which is exactly the problem ML-DSA's hints solve."
+  },
+  {
+   "id": "c-lwe",
+   "skill": "lwe",
+   "role": "check",
+   "prompt": "Why does subtracting one noisy clue from another stop working?",
+   "choices": [
+    "Each subtraction also subtracts the two unknown errors, so uncertainty piles up",
+    "Subtraction is not allowed on a clock",
+    "There are more clues than unknowns"
+   ],
+   "answer": 0,
+   "nudges": [
+    "Take the first two noisy clues. Their errors are +1 and −1. After you subtract them, what is the error of the new clue, and do you know it?"
+   ],
+   "explain": "Subtracting clues subtracts their errors too, and you do not know them. A few steps in, the error could be anything.",
+   "devil": {
+    "prompt": "With exact clues, more clues made things easier. With noisy ones, can't you collect enough clues to average the noise away?",
+    "choices": [
+     "Yes, enough clues cancel the noise",
+     "No: nobody knows a way, classical or quantum, to cancel it at this size"
+    ],
+    "answer": 1,
+    "explain": "That is the whole bet behind Learning With Errors: extra noisy clues do not help any known algorithm enough at a thousand unknowns."
+   }
+  },
+  {
+   "id": "c-rings",
+   "skill": "rings",
+   "role": "check",
+   "prompt": "Shift <code>[1, 0, 0, 5]</code> by one place, twice. What do you get?",
+   "choices": [
+    "<code>[0, −5, 1, 0]</code>",
+    "<code>[0, 5, 1, 0]</code>",
+    "<code>[0, 0, 1, 5]</code>",
+    "<code>[5, 1, 0, 0]</code>"
+   ],
+   "answer": 0,
+   "nudges": [
+    "One shift at a time. After the first shift the article gives <code>[−5, 1, 0, 0]</code>. Which number falls off the end on the second shift, and with what sign does it come back?"
+   ],
+   "explain": "First shift: <code>[−5, 1, 0, 0]</code>. Second: the 0 at the end comes back as −0 = 0, and everything moves along: <code>[0, −5, 1, 0]</code>."
+  },
+  {
+   "id": "c-expand",
+   "skill": "expand",
+   "role": "check",
+   "prompt": "Why does the public key carry a 32-byte seed ρ instead of the matrix A?",
+   "choices": [
+    "A is secret",
+    "Anyone can regrow A from ρ with SHAKE128, which saves about 12 KB",
+    "A changes with every signature"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Look at the clues puzzle again. Did the solver see the table of weights?"
+   ],
+   "explain": "A is public and deterministic: SHAKE128(ρ ‖ j ‖ i) regrows every entry, so 32 bytes stand in for about 12 KB.",
+   "devil": {
+    "prompt": "If an attacker can regrow A, can they recover the secret s₁ from A and t?",
+    "choices": [
+     "Yes, A was the protection",
+     "No: A and t together are exactly the noisy-clues puzzle"
+    ],
+    "answer": 1,
+    "explain": "Knowing A and t is the Learning With Errors problem itself. A was never meant to be secret."
+   }
+  },
+  {
+   "id": "c-sign",
+   "skill": "sign",
+   "role": "check",
+   "prompt": "Bob computes <code>A·z − c·t</code>. What does he get?",
+   "choices": [
+    "s₁, the secret",
+    "Alice's commitment w, off by the small error c·s₂",
+    "Zero, if the signature is valid"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Replace z by y + c·s₁ and t by A·s₁ + s₂, then multiply out. Which terms cancel?"
+   ],
+   "explain": "A·(y + c·s₁) − c·(A·s₁ + s₂) = A·y − c·s₂ = w − c·s₂. The secret cancels, and the leftover error is at most 78 per coefficient."
+  },
+  {
+   "id": "c-hints",
+   "skill": "hints",
+   "role": "check",
+   "prompt": "Bob's coefficient lands in the bucket next to Alice's, and the signature carries no hint for it. What happens?",
+   "choices": [
+    "The signature fails, even though it is genuine",
+    "Nothing: the hash only uses high bits",
+    "Bob rounds down and it works"
+   ],
+   "answer": 0,
+   "nudges": [
+    "The hash Alice signed covers the bucket numbers. If one of Bob's bucket numbers differs from hers, does his hash match hers?"
+   ],
+   "explain": "One different bucket changes w₁′, so c̃′ ≠ c̃ and verification fails. The hint bit moves Bob one bucket over, onto Alice's. Try it in the widget: set w near a bucket edge and push the error across."
+  },
+  {
+   "id": "c-verify",
+   "skill": "verify",
+   "role": "check",
+   "prompt": "Someone forges z. Which step of verification catches it?",
+   "choices": [
+    "Growing A from ρ",
+    "The final comparison of c̃′ with c̃",
+    "Unpacking the hint"
+   ],
+   "answer": 1,
+   "nudges": [
+    "If z is wrong, what happens to the w₁′ Bob rebuilds, and then to the hash of it?"
+   ],
+   "explain": "A wrong z gives a w₁′ that is not Alice's commitment, so the 32-byte hash would have to match by chance: one in 2²⁵⁶. (A z that is too large is also caught earlier, by the norm check.)"
+  },
+  {
+   "id": "p-lwe1",
+   "skill": "lwe",
+   "role": "pool",
+   "prompt": "In <code>t = A·s₁ + s₂</code>, which parts are public?",
+   "choices": [
+    "A and t",
+    "A and s₁",
+    "t and s₂",
+    "Only t"
+   ],
+   "answer": 0,
+   "nudges": [
+    "Which two of these does the verifier need, and which one would let anyone sign?"
+   ],
+   "explain": "A (grown from ρ) and t are the public key; s₁ and s₂ are the secret key."
+  },
+  {
+   "id": "p-lwe2",
+   "skill": "lwe",
+   "role": "pool",
+   "prompt": "True or false: if the errors s₂ were all zero, ML-DSA keys would still be secure.",
+   "choices": [
+    "True",
+    "False"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Without errors, which puzzle is left: the school one, or the noisy one?"
+   ],
+   "explain": "Without noise, t = A·s₁ is a plain system of equations, and elimination recovers s₁ instantly."
+  },
+  {
+   "id": "p-rings1",
+   "skill": "rings",
+   "role": "pool",
+   "prompt": "On ML-DSA's clock (q = 8,380,417), what is 8,380,416 + 2?",
+   "answer": 1,
+   "nudges": [
+    "8,380,416 is the last position before the clock wraps. What comes one step after it?"
+   ],
+   "explain": "8,380,416 + 1 wraps to 0, so + 2 is 1."
+  },
+  {
+   "id": "p-rings2",
+   "skill": "rings",
+   "role": "pool",
+   "prompt": "Why does ML-DSA use a 4 × 4 table of 256-number polynomials instead of a 1,024 × 1,024 table of numbers?",
+   "choices": [
+    "16 polynomials are 16 × 256 numbers instead of a million, and the wrap-around still mixes every secret coefficient into every answer",
+    "Polynomials are more secure than numbers",
+    "The NTT only works on tables of size 4"
+   ],
+   "answer": 0,
+   "nudges": [
+    "Count the numbers in each table. Then: what does the wrap-around do that a small table of plain numbers would not?"
+   ],
+   "explain": "Same strength, far fewer numbers: the structured table is 4,096 numbers, and multiplication with wrap-around keeps the mixing a big table would give."
+  },
+  {
+   "id": "p-exp1",
+   "skill": "expand",
+   "role": "pool",
+   "prompt": "A 23-bit candidate read from SHAKE128 is 8,380,500. What happens to it?",
+   "choices": [
+    "It is kept",
+    "It is reduced modulo q",
+    "It is skipped"
+   ],
+   "answer": 2,
+   "nudges": [
+    "Compare it with q = 8,380,417. Is it a valid position on the clock?"
+   ],
+   "explain": "Candidates at or above q are skipped (rejection sampling), so every kept coefficient is uniform on the clock. It happens about once in a thousand reads."
+  },
+  {
+   "id": "p-exp2",
+   "skill": "expand",
+   "role": "pool",
+   "prompt": "Alice publishes t₁, the top 10 bits of each coefficient of t, and drops the bottom 13. Who pays for that?",
+   "choices": [
+    "Nobody",
+    "The verifier, with a slightly larger error, which the hints absorb",
+    "The signer, with larger signatures"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Bob uses t₁·2¹³ instead of t. How far off is that, and which mechanism later tolerates small errors?"
+   ],
+   "explain": "Using t₁·2¹³ adds an error of up to 2¹² per coefficient on Bob's side; the hints fix the few coefficients it pushes across a bucket edge."
+  },
+  {
+   "id": "p-sign1",
+   "skill": "sign",
+   "role": "pool",
+   "prompt": "One coefficient of Alice's z is 131,000. The bound is 130,994. What does she do?",
+   "choices": [
+    "Publishes it anyway",
+    "Clamps it to 130,994",
+    "Throws everything away and starts over with a new y"
+   ],
+   "answer": 2,
+   "nudges": [
+    "A z near the edge leans in the direction of c·s₁. What would many such signatures reveal?"
+   ],
+   "explain": "She aborts and retries, so published z values never leak s₁. That is why ML-DSA is called Fiat–Shamir with aborts: 4.25 attempts per signature on average."
+  },
+  {
+   "id": "p-sign2",
+   "skill": "sign",
+   "role": "pool",
+   "prompt": "Why is the challenge c a hash of the message and the commitment, rather than something Alice picks?",
+   "choices": [
+    "Hashing is faster",
+    "If Alice could pick c, she could choose z first and work backwards to a matching commitment",
+    "It makes signatures shorter"
+   ],
+   "answer": 1,
+   "nudges": [
+    "In the three-step game, Bob's question had to come after Alice committed. What replaces Bob when there is no Bob?"
+   ],
+   "explain": "The hash fixes c only after w is committed, as an honest Bob would. That is the Fiat–Shamir transform."
+  },
+  {
+   "id": "p-hint1",
+   "skill": "hints",
+   "role": "pool",
+   "prompt": "The hint encoding requires positions to increase strictly and unused slots to be zero. Why so strict?",
+   "choices": [
+    "To save space",
+    "So each signature has exactly one valid encoding; otherwise one valid signature could be rewritten into another",
+    "Because the hash would not fit"
+   ],
+   "answer": 1,
+   "nudges": [
+    "If two different byte strings decoded to the same hint, how many valid signatures would one signing produce?"
+   ],
+   "explain": "A loose encoding makes signatures malleable: a second, different-looking valid signature for the same message. Verifiers must reject non-canonical hints."
+  },
+  {
+   "id": "p-hint2",
+   "skill": "hints",
+   "role": "pool",
+   "prompt": "For ML-DSA-44, into how many buckets is the clock cut for the high bits?",
+   "answer": 44,
+   "nudges": [
+    "The bucket width is 190,464, and the clock has q − 1 = 8,380,416 positions to cover."
+   ],
+   "explain": "8,380,416 / 190,464 = 44 buckets, which is also why w₁ fits in 6 bits."
+  },
+  {
+   "id": "p-ver1",
+   "skill": "verify",
+   "role": "pool",
+   "prompt": "Which part of a 2,420-byte ML-DSA-44 signature is the largest?",
+   "choices": [
+    "c̃",
+    "z",
+    "The hint"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Four polynomials of 256 coefficients, each fitting in 18 bits: how many bytes is that?"
+   ],
+   "explain": "z is 4 × 576 = 2,304 bytes; c̃ is 32 and the hint 84."
+  },
+  {
+   "id": "p-ver2",
+   "skill": "verify",
+   "role": "pool",
+   "prompt": "Why do Solana verifiers prepare a key once into an account?",
+   "choices": [
+    "Growing A and transforming t₁ costs most of a transaction's compute, and only depends on the key",
+    "Accounts are cheaper than instruction data",
+    "The NTT needs persistent memory"
+   ],
+   "answer": 0,
+   "nudges": [
+    "Which part of verification depends only on the public key, and how expensive is it compared to the rest?"
+   ],
+   "explain": "ExpandA alone is around 80 Keccak permutations. Doing it once per key, not once per signature, is what brings a verification to a fraction of the budget."
+  },
+  {
+   "id": "p-all",
+   "skill": "*",
+   "role": "pool",
+   "prompt": "Which change would make genuine signatures fail verification?",
+   "choices": [
+    "Publishing all of t instead of t₁",
+    "Removing the hints from the signature",
+    "Using a bigger seed ρ"
+   ],
+   "answer": 1,
+   "nudges": [
+    "Which of these makes Bob's rebuilt high bits drift away from Alice's?"
+   ],
+   "explain": "Without hints, any coefficient that crosses a bucket edge changes w₁′ and breaks the hash. Publishing all of t would only make keys bigger; a longer ρ changes nothing important."
+  }
+ ]
+}
+</script>
+<script src="tutor.js"></script>
+
+<script>
+// ---- Keccak / SHAKE (FIPS 202), run in the browser for the live examples ----
+// Keccak-f[1600] and SHAKE128/256 with 32-bit lane halves, for the page's live widgets.
+const RC = [
+  [0x00000001,0x00000000],[0x00008082,0x00000000],[0x0000808a,0x80000000],[0x80008000,0x80000000],
+  [0x0000808b,0x00000000],[0x80000001,0x00000000],[0x80008081,0x80000000],[0x00008009,0x80000000],
+  [0x0000008a,0x00000000],[0x00000088,0x00000000],[0x80008009,0x00000000],[0x8000000a,0x00000000],
+  [0x8000808b,0x00000000],[0x0000008b,0x80000000],[0x00008089,0x80000000],[0x00008003,0x80000000],
+  [0x00008002,0x80000000],[0x00000080,0x80000000],[0x0000800a,0x00000000],[0x8000000a,0x80000000],
+  [0x80008081,0x80000000],[0x00008080,0x80000000],[0x80000001,0x00000000],[0x80008008,0x80000000]];
+const ROT = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+function keccakF(s) { // s: Uint32Array(50), lane i = (s[2i] lo, s[2i+1] hi)
+  const C = new Uint32Array(10), B = new Uint32Array(50);
+  for (let r = 0; r < 24; r++) {
+    for (let x = 0; x < 5; x++) { let lo = 0, hi = 0;
+      for (let y = 0; y < 5; y++) { lo ^= s[2*(x+5*y)]; hi ^= s[2*(x+5*y)+1]; }
+      C[2*x] = lo; C[2*x+1] = hi; }
+    for (let x = 0; x < 5; x++) {
+      const a = (x+4)%5, b = (x+1)%5;
+      const lo = C[2*a] ^ ((C[2*b] << 1) | (C[2*b+1] >>> 31));
+      const hi = C[2*a+1] ^ ((C[2*b+1] << 1) | (C[2*b] >>> 31));
+      for (let y = 0; y < 5; y++) { s[2*(x+5*y)] ^= lo; s[2*(x+5*y)+1] ^= hi; } }
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) {
+      const i = x+5*y, j = y+5*((2*x+3*y)%5), n = ROT[i];
+      let lo = s[2*i], hi = s[2*i+1];
+      if (n >= 32) { const t = lo; lo = hi; hi = t; }
+      const m = n % 32;
+      if (m) { const l2 = (lo << m) | (hi >>> (32-m)); hi = (hi << m) | (lo >>> (32-m)); lo = l2; }
+      B[2*j] = lo; B[2*j+1] = hi; }
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+      const i = x+5*y, a = (x+1)%5+5*y, b = (x+2)%5+5*y;
+      s[2*i] = B[2*i] ^ (~B[2*a] & B[2*b]); s[2*i+1] = B[2*i+1] ^ (~B[2*a+1] & B[2*b+1]); }
+    s[0] ^= RC[r][0]; s[1] ^= RC[r][1];
+  }
+}
+function shake(bits, input, outLen) {
+  const rate = 200 - bits / 4, s = new Uint32Array(50), st = new Uint8Array(s.buffer);
+  let off = 0;
+  for (let i = 0; i < input.length; i++) { st[off++] ^= input[i]; if (off === rate) { keccakF(s); off = 0; } }
+  st[off] ^= 0x1f; st[rate-1] ^= 0x80; keccakF(s);
+  const out = new Uint8Array(outLen); let p = 0;
+  while (p < outLen) { const n = Math.min(rate, outLen - p); out.set(st.subarray(0, n), p); p += n; if (p < outLen) keccakF(s); }
+  return out;
+}
+const shake128 = (m, n) => shake(128, m, n), shake256 = (m, n) => shake(256, m, n);
+
+
+const Q = 8380417, GAMMA2 = (Q - 1) / 88, TWO_G2 = 2 * GAMMA2, TAU = 39;
+const enc = new TextEncoder();
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const fmt = (n) => n.toLocaleString('en-US');
+
+// Reading progress
+const bar = document.getElementById('progress');
+addEventListener('scroll', () => {
+  const h = document.documentElement; bar.style.transform = `scaleX(${h.scrollTop / (h.scrollHeight - h.clientHeight)})`;
+}, { passive: true });
+
+// ---- ExpandA: RejNTTPoly (FIPS 204 Algorithm 30) ----
+(() => {
+  const st = { i: 0, j: 0 };
+  const segs = (id, key) => {
+    const el = document.getElementById(id);
+    for (let v = 0; v < 4; v++) {
+      const b = document.createElement('button'); b.textContent = v;
+      b.onclick = () => { st[key] = v; render(); }; el.appendChild(b);
+    }
+    return el;
+  };
+  const iEl = segs('exp-i', 'i'), jEl = segs('exp-j', 'j');
+  const input = document.getElementById('exp-in');
+  function render() {
+    [...iEl.children].forEach((b, v) => b.classList.toggle('on', v === st.i));
+    [...jEl.children].forEach((b, v) => b.classList.toggle('on', v === st.j));
+    const rho = shake256(enc.encode(input.value), 32);
+    document.getElementById('exp-rho').textContent = 'ρ = ' + hex(rho);
+    document.getElementById('exp-pos').textContent = `A[${st.i}][${st.j}]`;
+    const seed = new Uint8Array(34); seed.set(rho); seed[32] = st.j; seed[33] = st.i;
+    const out = shake128(seed, 168 * 8);
+    let kept = 0, read = 0, rejected = 0; const shown = [];
+    for (let p = 0; kept < 256; p += 3) {
+      const v = (out[p] | out[p + 1] << 8 | (out[p + 2] & 0x7f) << 16) >>> 0;
+      read++;
+      const ok = v < Q; if (ok) kept++; else rejected++;
+      if (shown.length < 12) shown.push({ v, ok, bytes: hex(out.subarray(p, p + 3)) });
+    }
+    document.getElementById('exp-cands').innerHTML = shown.map((c) =>
+      `<div class="cand ${c.ok ? 'ok' : 'no'}"><small>${c.bytes}</small><b>${fmt(c.v)}</b></div>`).join('');
+    document.getElementById('exp-n').textContent = fmt(read);
+    document.getElementById('exp-r').textContent = rejected;
+    document.getElementById('exp-p').textContent = Math.ceil((read * 3) / 168);
+  }
+  input.addEventListener('input', render); render();
+})();
+
+// ---- SampleInBall (FIPS 204 Algorithm 29) ----
+(() => {
+  const grid = document.getElementById('ball-grid'), input = document.getElementById('ball-in');
+  for (let k = 0; k < 256; k++) grid.appendChild(document.createElement('span'));
+  let timers = [];
+  function sample() {
+    const ctilde = shake256(enc.encode(input.value), 32);
+    const stream = shake256(ctilde, 136 * 4);
+    let signs = 0n; for (let k = 7; k >= 0; k--) signs = (signs << 8n) | BigInt(stream[k]);
+    const c = new Array(256).fill(0), steps = []; let pos = 8;
+    for (let i = 256 - TAU; i < 256; i++) {
+      let b; do { b = stream[pos++]; } while (b > i);
+      c[i] = c[b]; c[b] = (signs & 1n) ? -1 : 1; signs >>= 1n; steps.push(c.slice());
+    }
+    return steps;
+  }
+  function paint(c) {
+    let p = 0, n = 0;
+    c.forEach((v, k) => { const s = grid.children[k]; s.className = v > 0 ? 'p' : v < 0 ? 'n' : ''; s.textContent = v > 0 ? '+' : v < 0 ? '−' : ''; if (v > 0) p++; if (v < 0) n++; });
+    document.getElementById('ball-pos').textContent = p; document.getElementById('ball-neg').textContent = n;
+  }
+  function run(animate) {
+    timers.forEach(clearTimeout); timers = [];
+    const steps = sample();
+    if (!animate) return paint(steps[steps.length - 1]);
+    paint(new Array(256).fill(0));
+    steps.forEach((c, k) => timers.push(setTimeout(() => paint(c), 45 * k)));
+  }
+  input.addEventListener('input', () => run(false));
+  document.getElementById('ball-go').onclick = () => run(true);
+  const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) { run(true); io.disconnect(); } }, { threshold: .4 });
+  io.observe(grid); paint(sample().at(-1));
+})();
+
+// ---- Decompose and UseHint (FIPS 204 Algorithms 36 and 40) ----
+(() => {
+  const slider = document.getElementById('hint-slider'), noise = document.getElementById('hint-noise');
+  const box = document.getElementById('hint-buckets');
+  function decompose(r) {
+    r = ((r % Q) + Q) % Q;
+    let r0 = r % TWO_G2; if (r0 > GAMMA2) r0 -= TWO_G2;
+    if (r - r0 === Q - 1) return [0, r0 - 1];
+    return [(r - r0) / TWO_G2, r0];
+  }
+  const useHint = (h, r) => { const [r1, r0] = decompose(r); if (!h) return r1; return r0 > 0 ? (r1 + 1) % 44 : (r1 + 43) % 44; };
+  function render() {
+    const w = +slider.value, e = +noise.value, v = ((w + e) % Q + Q) % Q;
+    const a1 = decompose(w)[0], b1 = decompose(v)[0], h = a1 !== b1 ? 1 : 0, u = useHint(h, v);
+    document.getElementById('hint-w').textContent = fmt(w);
+    document.getElementById('hint-e').textContent = (e > 0 ? '+' : '') + e;
+    // Three buckets around Alice's, drawn to scale.
+    const lo = Math.max(0, (a1 - 1) * TWO_G2 - GAMMA2), hi = Math.min(Q, lo + 3 * TWO_G2), span = hi - lo;
+    const x = (val) => ((val - lo) / span) * 100;
+    let html = '';
+    for (let k = -1; k <= 44; k++) {
+      const s = Math.max(lo, k * TWO_G2 - GAMMA2), t = Math.min(hi, k * TWO_G2 + GAMMA2);
+      if (t <= s) continue;
+      const kk = ((k % 44) + 44) % 44;
+      html += `<div class="bk ${kk === a1 ? 'cur' : kk === b1 ? 'alt' : ''}" style="left:${x(s)}%;width:${x(t) - x(s)}%"></div>`;
+    }
+    html += `<div class="mk" style="left:${x(w)}%"></div><div class="mk noise" style="left:${x(v)}%"></div>`;
+    box.innerHTML = html;
+    document.getElementById('hint-a1').textContent = a1;
+    document.getElementById('hint-b1').textContent = b1;
+    document.getElementById('hint-h').textContent = h;
+    document.getElementById('hint-u').textContent = u;
+    document.getElementById('hint-state').textContent = h ? 'hint needed' : 'same bucket';
+  }
+  slider.addEventListener('input', render); noise.addEventListener('input', render); render();
+})();
+
+// ---- Signature byte map ----
+(() => {
+  const parts = [
+    { name: 'c̃', bytes: 32, color: '#3451d1', note: '<b>c̃, 32 bytes.</b> The challenge hash, <code>H(μ ‖ w₁)</code>. Verification succeeds only if recomputing it gives these exact bytes.' },
+    ...[0, 1, 2, 3].map((k) => ({ name: `z${['₀','₁','₂','₃'][k]}`, bytes: 576, color: ['#5b6fd8','#6d7fdc','#7f8fe0','#91a0e5'][k], note: `<b>z${['₀','₁','₂','₃'][k]}, 576 bytes.</b> 256 coefficients of 18 bits each: <code>γ₁ − coefficient</code>, which is never negative because every coefficient stays within ±γ₁.` })),
+    { name: 'h', bytes: 84, color: '#c2410c', note: '<b>h, 84 bytes.</b> Up to 80 hint positions, then four running counts, one per polynomial. Positions must increase and unused slots must be zero.' },
+  ];
+  const map = document.getElementById('bytemap'), note = document.getElementById('bm-note');
+  parts.forEach((p) => {
+    const d = document.createElement('div');
+    d.style.flex = String(p.bytes); d.style.background = p.color; d.textContent = p.bytes >= 80 ? p.name : '';
+    d.title = `${p.name}: ${p.bytes} bytes`;
+    d.onmouseenter = () => { note.innerHTML = p.note; };
+    map.appendChild(d);
+  });
+})();
+</script>
+</body>
+</html>
