@@ -1,0 +1,11 @@
+scripts/acvp/vectors/ml-dsa-sigver.json holds NIST's official ML-DSA signature-verification test vectors
+for ML-DSA-44, ML-DSA-65 and ML-DSA-87: the pure interface (ML-DSA.Verify), the internal interface
+(ML-DSA.Verify_internal), and the internal interface with an external message representative mu.
+
+  publisher:  NIST, Automated Cryptographic Validation Protocol (ACVP)
+  repository: https://github.com/usnistgov/ACVP-Server
+  commit:     c719d09ba78c58c8a2083f0967c23fafb2e088bc
+  file:       gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json
+  sha256:     4854f7925098fab1a5d934ad9d18c7173588257fded326749977630d5fe9173a
+
+Regenerate: python3 scripts/acvp/extract.py <internalProjection.json> scripts/acvp/vectors/ml-dsa-sigver.json
