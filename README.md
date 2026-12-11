@@ -21,6 +21,9 @@ transaction against NIST's official test vectors.
 > interfaces will change without notice, and it is provided "as is", without
 > warranties of any kind. See [what is and is not established](packages/ml-dsa-program/TRUST.md).
 
+> [!TIP]
+> Its sibling, [solana-slh-dsa](https://github.com/lgalabru/solana-slh-dsa), verifies the hash-based standard, SLH-DSA (FIPS 205), the same way: a Lean specification, a program compiled with lean-svm, NIST's vectors on devnet, and a proof that the program computes the specification.
+
 | | |
 | --- | --- |
 | **Specification** | FIPS 204 verification in Lean: 135 of 135 NIST ACVP vectors agree (ML-DSA-44, -65 and -87; pure, internal and external-μ interfaces) |
