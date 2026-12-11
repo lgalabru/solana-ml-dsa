@@ -28,7 +28,8 @@ the buffer closed to get its rent back.
 Both kinds of account are created by the client, owned by this program, and claimed by the
 first instruction that writes them: create the account and claim it in one transaction.
 
-Working memory is the program heap (32 KiB at `0x300000000`), laid out in `Heap`.
+Working memory is the program heap (32 KiB at `0x300000000`), laid out in `Heap`; the zetas
+table is read-only data (`ZETAS_TABLE`).
 -/
 
 open LeanSVM MlDsa
@@ -115,8 +116,7 @@ namespace Heap
 /-- The program heap Solana maps for every invocation: 32 KiB, zeroed. -/
 abbrev BASE : UInt64 := 0x300000000
 abbrev SPONGE : Ptr := BASE
-abbrev ZETAS : Ptr := BASE + 512
-abbrev C_HAT : Ptr := ZETAS + POLY_BYTES
+abbrev C_HAT : Ptr := BASE + 512
 abbrev Z_HAT : Ptr := C_HAT + POLY_BYTES
 abbrev ACC : Ptr := Z_HAT + L * POLY_BYTES
 /-- `w1Encode(w1′)` (Algorithm 28). -/
@@ -285,12 +285,12 @@ svm_for accumulate (acc row : Ptr) from j below (256 : UInt64) do
 svm_for responses (sig : Ptr) from s below L do
   let zHat := Heap.Z_HAT + s * POLY_BYTES
   decodeZ (sig + C_TILDE_BYTES + s * Z_POLY_BYTES) zHat 0
-  ntt zHat Heap.ZETAS
+  ntt zHat
 
 /-- Lines 9 and 10 of Algorithm 8, and line 12's `w1Encode`, row by row. -/
 svm_for rows (key : Ptr) from i below K do
   accumulate Heap.ACC (key + KEY_POLYS + i * ROW_BYTES) 0
-  invNtt Heap.ACC Heap.ZETAS
+  invNtt Heap.ACC
   w1Row Heap.ACC (Heap.HINT + 256 * i) (Heap.W1 + i * W1_POLY_BYTES) 0
 
 /-- Line 13: `c̃ = c̃′`. -/
@@ -302,7 +302,6 @@ svm_for compareCTilde (sig : Ptr) from i below C_TILDE_BYTES do
 caller checks it). Fails with `invalidSignature` if the signature is not valid. -/
 @[noinline] def verify (key ctx msg msgLen sig : Ptr) : SolanaM Unit := do
   let S := Heap.SPONGE
-  initZetas Heap.ZETAS
   -- line 7: μ = H(tr ‖ M′, 64), with M′ = 0 ‖ |ctx| ‖ ctx ‖ M (Algorithm 3, line 5)
   Keccak.init S
   Keccak.absorb S (key + KEY_TR) Keccak.RATE_256 64
@@ -316,7 +315,7 @@ caller checks it). Fails with `invalidSignature` if the signature is not valid. 
   responses sig 0
   -- line 8: c = SampleInBall(c̃), then NTT(c)
   sampleInBall sig Heap.C_HAT
-  ntt Heap.C_HAT Heap.ZETAS
+  ntt Heap.C_HAT
   -- lines 9 and 10
   rows key 0
   -- line 12: c̃′ = H(μ ‖ w1Encode(w1′), λ/4)
@@ -335,12 +334,11 @@ svm_for expandRow (key out : Ptr) (r : UInt64) from s below L do
 
 /-- Row `r` of the prepared key: `Â[r][·]` and `NTT(t1[r] · 2^d)`. -/
 @[noinline] def prepareRow (key : Ptr) (r : UInt64) : SolanaM Unit := do
-  initZetas Heap.ZETAS
   let out := key + KEY_POLYS + r * ROW_BYTES
   expandRow key out r 0
   let tHat := out + L * POLY_BYTES
   decodeT1 (key + KEY_PK + 32 + r * T1_POLY_BYTES) tHat 0
-  ntt tHat Heap.ZETAS
+  ntt tHat
   storeU64 key KEY_ROWS ((← loadU64 key KEY_ROWS) ||| (1 <<< r))
 
 /-! ### Instructions -/

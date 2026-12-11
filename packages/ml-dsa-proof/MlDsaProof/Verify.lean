@@ -14,7 +14,7 @@ open LeanSVM MlDsa MlDsaProgram
 namespace MlDsaProof
 
 /-- Memory past the program's heap (account data and instruction data), not wrapping. -/
-def Far (p : UInt64) (n : Nat) : Prop := 12884911472 ≤ p.toNat ∧ p.toNat + n ≤ 2 ^ 64
+def Far (p : UInt64) (n : Nat) : Prop := 12884910448 ≤ p.toNat ∧ p.toNat + n ≤ 2 ^ 64
 
 /-- `t̂[i] = NTT(t1[i] · 2^d)` for the public key `pk` (Algorithm 8, line 9). -/
 def tRow (pk : Shake.Bytes) (i : Nat) : Poly :=
@@ -25,10 +25,10 @@ def tRow (pk : Shake.Bytes) (i : Nat) : Poly :=
 theorem rate256 : Keccak.RATE_256.toNat = 136 := rfl
 theorem rate256_ok : Keccak.RATE_256.toNat = 136 ∨ Keccak.RATE_256.toNat = 168 := Or.inl rfl
 
-theorem heapEnd : Heap.END.toNat = 12884911472 := by decide
-theorem heapMU : Heap.MU.toNat = 12884910336 := by decide
-theorem heapW1 : Heap.W1.toNat = 12884909568 := by decide
-theorem heapCT : Heap.C_TILDE.toNat = 12884911424 := by decide
+theorem heapEnd : Heap.END.toNat = 12884910448 := by decide
+theorem heapMU : Heap.MU.toNat = 12884909312 := by decide
+theorem heapW1 : Heap.W1.toNat = 12884908544 := by decide
+theorem heapCT : Heap.C_TILDE.toNat = 12884910400 := by decide
 
 /-- `μ`: the program's first hash, as the model sees it. -/
 theorem mu_stream (tr ctxAll M : Shake.Bytes) :
@@ -199,17 +199,11 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   generalize hL : (s.readU8 ctx).toNat = L
   generalize hctxB : s.readBytes (ctx + 1) L = ctxB
   rw [MlDsaProgram.verify]
-  -- the zetas table
-  obtain ⟨t1, e1, z1, f1⟩ := initZetas_spec Heap.ZETAS (by decide) s
-  rw [bind_ok e1]
   -- μ = H(tr ‖ M′, 64)
-  obtain ⟨t2, e2, sp2, f2⟩ := init_spec Keccak.RATE_256.toNat t1
+  obtain ⟨t2, e2, sp2, f2⟩ := init_spec Keccak.RATE_256.toNat s
   rw [bind_ok e2]
   have hSP := SP_toNat
-  have hZe : Heap.ZETAS.toNat = 12884902400 := by decide
   -- every far region survives the heap work: one lemma per kind of frame
-  have farZ : ∀ {p : UInt64} {n : Nat}, Far p n → ∀ {a b : SvmState}, Outside Heap.ZETAS 1024 a b →
-      Keeps p n a b := fun hp _ _ h => keeps_outside h (Or.inr (by have := hp.1; rw [hZe]; omega))
   have farS : ∀ {p : UInt64} {n : Nat}, Far p n → ∀ {a b : SvmState}, SpongeFrame a b →
       Keeps p n a b := fun hp _ _ h => keeps_far_sponge hp h
   have hktr : key + KEY_TR = key + (1320 : Nat).toUInt64 := rfl
@@ -217,7 +211,7 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
     rw [UInt64.toNat_add, show KEY_TR.toNat = 1320 from rfl]; omega
   have ftr : Far (key + KEY_TR) 64 := ⟨by rw [hktrN]; omega, by rw [hktrN]; omega⟩
   have rtr : t2.readBytes (key + KEY_TR) 64 = H pk 64 := by
-    rw [((farZ ftr f1).trans (farS ftr f2)).readBytes ftr.2]
+    rw [(farS ftr f2).readBytes ftr.2]
     exact htr
   obtain ⟨t3, e3, sp3, l3, f3⟩ := absorb_spec Keccak.RATE_256 rate256_ok (key + KEY_TR) 64 ftr.2
     (Or.inr (by have := ftr.1; rw [hSP]; unfold SPONGE_REGION; omega)) t2 initS sp2 (by rw [rate256]; decide)
@@ -226,7 +220,7 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   rw [bind_ok e4, bind_loadU8, UInt64.add_zero]
   have fctx : Far ctx 256 := ⟨hc1, hc2⟩
   have k04 : Keeps ctx 256 s t4 :=
-    (farZ fctx f1).trans ((farS fctx f2).trans ((farS fctx f3).trans (farS fctx f4)))
+    (farS fctx f2).trans ((farS fctx f3).trans (farS fctx f4))
   have hb : t4.readU8 ctx = s.readU8 ctx := k04 ctx (by omega) (by omega)
   rw [hb]
   have hLlt : L < 256 := by rw [← hL]; exact (s.readU8 ctx).toNat_lt
@@ -241,7 +235,7 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   rw [bind_ok e6]
   obtain ⟨t7, e7, sp7, f7⟩ := finish_spec Keccak.RATE_256 rate256_ok t6 _ sp6 l6
   rw [bind_ok e7]
-  have hmu : (Heap.MU).toNat = 12884910336 := heapMU
+  have hmu : (Heap.MU).toNat = 12884909312 := heapMU
   obtain ⟨t8, e8, rb8, sp8, f8⟩ := squeeze_spec Keccak.RATE_256 rate256_ok Heap.MU 64
     (by rw [hmu]; decide) (Or.inr (by rw [hmu, hSP]; decide)) 64 t7 _ 0 rfl (by decide) sp7
   rw [bind_ok e8]
@@ -251,8 +245,8 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
     rw [Nat.add_comm, ← hctxB]; rfl
   have rmsg : t5.readBytes msg msgLen.toNat = M := by
     rw [← hM]
-    exact ((farZ fmsg f1).trans ((farS fmsg f2).trans ((farS fmsg f3).trans ((farS fmsg f4).trans
-      (farS fmsg f5))))).readBytes hm2
+    exact ((farS fmsg f2).trans ((farS fmsg f3).trans ((farS fmsg f4).trans
+      (farS fmsg f5)))).readBytes hm2
   rw [show UInt64.toNat 64 = 64 from rfl, rtr, hlen, rctx, rmsg, rate256] at rb8
   rw [show Heap.MU + (0 : UInt64) = Heap.MU from UInt64.add_zero _, mu_stream,
     squeeze_absorb 136 (Or.inl rfl)] at rb8
@@ -266,15 +260,15 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   rw [hbyte] at rb8
   -- the signature survives the heap work
   have fsig : Far sig 2420 := ⟨hs1, hs2⟩
-  have k08sig : Keeps sig 2420 s t8 := (farZ fsig f1).trans ((farS fsig f2).trans ((farS fsig f3).trans
+  have k08sig : Keeps sig 2420 s t8 := (farS fsig f2).trans ((farS fsig f3).trans
     ((farS fsig f4).trans ((farS fsig f5).trans ((farS fsig f6).trans ((farS fsig f7).trans
     (keeps_frameExcept f8 (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega))
-      (Or.inr (by rw [hmu, show UInt64.toNat 64 = 64 from rfl]; omega)))))))))
+      (Or.inr (by rw [hmu, show UInt64.toNat 64 = 64 from rfl]; omega))))))))
   -- line 2 and 3: the hint
   have hhoff : sig + HINT_OFFSET = sig + (2336 : Nat).toUInt64 := rfl
   have hhN : (sig + HINT_OFFSET).toNat = sig.toNat + 2336 := by
     rw [hhoff, UInt64.toNat_add, toNat_small (by decide)]; omega
-  have hH0 : Heap.HINT.toNat = 12884910400 := by decide
+  have hH0 : Heap.HINT.toNat = 12884909376 := by decide
   have rhint : t8.readBytes (sig + HINT_OFFSET) 84 = sigB.drop 2336 := by
     rw [← hsigB, readBytes_drop' _ _ _ _ (by decide), ← hhoff]
     exact (k08sig.sub ⟨by rw [hhN]; omega, by rw [hhN]; omega⟩).readBytes (by rw [hhN]; omega)
@@ -292,17 +286,9 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   have k09sig : Keeps sig 2420 s t9 :=
     k08sig.trans (keeps_outside f9 (Or.inr (by rw [hH0]; omega)))
   have hsigB9 : t9.readBytes sig 2420 = sigB := by rw [← hsigB]; exact k09sig.readBytes hs2
-  have kz : ∀ {a b : SvmState}, SpongeFrame a b → Keeps Heap.ZETAS 1024 a b := fun h =>
-    keeps_sponge h (Or.inr (by rw [hSP, hZe]; decide))
-  have hz9 : ZetasIs t9 Heap.ZETAS := by
-    apply Keeps.zetas _ z1
-    exact (kz f2).trans ((kz f3).trans ((kz f4).trans ((kz f5).trans ((kz f6).trans ((kz f7).trans
-      ((keeps_frameExcept f8 (Or.inr (by rw [hSP, hZe]; decide))
-        (Or.inl (by rw [hZe, hmu]; decide))).trans
-      (keeps_outside f9 (Or.inl (by rw [hZe, hH0]; decide)))))))))
   -- line 9's `NTT(z)`, with line 13's norm check
   obtain ⟨hgood, hbad⟩ := responses_loop sig (by rw [hE]; exact hs1) hs2 t9 4 t9 0 rfl (by decide)
-    (fun _ _ => rfl) hz9 (fun u hu => by simp at hu)
+    (fun _ _ => rfl) (fun u hu => by simp at hu)
   by_cases hall : ∀ t, t < 4 → zOk t9 sig t = true
   case neg =>
     have hu : ∃ u, (0 : UInt64).toNat ≤ u ∧ u < 4 ∧ zOk t9 sig u = false := by
@@ -327,9 +313,9 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
     rw [← hsigB9]; exact (normBelow_eq t9 sig).mpr hall
   rw [hnorm]
   -- line 8: c = SampleInBall(c̃), then NTT(c)
-  have hCH : Heap.C_HAT.toNat = 12884903424 := by decide
-  have hSG : Heap.SIGNS.toNat = 12884911456 := by decide
-  have hZH : Heap.Z_HAT.toNat = 12884904448 := by decide
+  have hCH : Heap.C_HAT.toNat = 12884902400 := by decide
+  have hSG : Heap.SIGNS.toNat = 12884910432 := by decide
+  have hZH : Heap.Z_HAT.toNat = 12884903424 := by decide
   have hsig10 : t10.readBytes sig 32 = sigB.take 32 := by
     rw [← hsigB, readBytes_take' _ _ _ _ (by decide)]
     exact ((k09sig.trans (keeps_outside f10 (Or.inr (by rw [hZH]; omega)))).sub
@@ -346,25 +332,20 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   intro ⟨t11, e11, hC11, f11⟩
   rw [bind_ok e11]
   simp only [Bool.true_and]
-  have hAC : Heap.ACC.toNat = 12884908544 := by decide
+  have hAC : Heap.ACC.toNat = 12884907520 := by decide
   -- regions and the frames of steps 10 and 11
   have kb : ∀ {a : UInt64} {n : Nat}, (a.toNat + n ≤ Heap.C_HAT.toNat ∨ Heap.C_HAT.toNat + 1024 ≤ a.toNat) →
       (a.toNat + n ≤ Heap.SIGNS.toNat ∨ Heap.SIGNS.toNat + 16 ≤ a.toNat) →
       (a.toNat + n ≤ SP.toNat ∨ SP.toNat + SPONGE_REGION ≤ a.toNat) → Keeps a n t10 t11 :=
     fun h1 h2 h3 => keeps_ball f11 h3 h1 h2
-  have hz11 : ZetasIs t11 Heap.ZETAS := by
-    apply Keeps.zetas _ hz9
-    exact (keeps_outside f10 (Or.inl (by rw [hZe, hZH]; decide))).trans
-      (kb (Or.inl (by rw [hZe, hCH]; decide)) (Or.inl (by rw [hZe, hSG]; decide))
-        (Or.inr (by rw [hZe, hSP]; decide)))
-  obtain ⟨t12, e12, hC12, hR12, f12⟩ := ntt_spec Heap.C_HAT Heap.ZETAS (by rw [hCH]; decide) (by decide)
-    (by rw [hCH, hZe]; decide) t11 C hC11 (sampleInBall_reduced _ _ hsb) hz11
+  obtain ⟨t12, e12, hC12, hR12, f12⟩ := ntt_spec Heap.C_HAT (by rw [hCH]; decide) t11 C hC11
+    (sampleInBall_reduced _ _ hsb)
   rw [bind_ok e12]
   -- lines 9 and 10, row by row
   have fkey : Far key 21864 := ⟨hk1, hk2⟩
   have k012key : Keeps key 21864 s t12 := by
-    refine (farZ fkey f1).trans ((farS fkey f2).trans ((farS fkey f3).trans ((farS fkey f4).trans
-      ((farS fkey f5).trans ((farS fkey f6).trans ((farS fkey f7).trans ?_))))))
+    refine (farS fkey f2).trans ((farS fkey f3).trans ((farS fkey f4).trans
+      ((farS fkey f5).trans ((farS fkey f6).trans ((farS fkey f7).trans ?_)))))
     refine (keeps_frameExcept f8 (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega))
       (Or.inr (by rw [hmu, show UInt64.toNat 64 = 64 from rfl]; omega))).trans ?_
     refine (keeps_outside f9 (Or.inr (by rw [hH0]; omega))).trans ?_
@@ -376,8 +357,7 @@ theorem verify_spec (s : SvmState) (key ctx msg msgLen sig : UInt64)
   have hZs : ∀ t, t < 4 → Zs[t]! = zHatAt t9 sig t := fun t ht => by
     simp only [Zs]; rw [getElem!_pos _ _ (by simp; exact ht)]; simp
   have hin : RowInputs t12 key (fun i => A[i]!) (tRow pk) Zs (MlDsa.ntt C) h := by
-    refine ⟨keyRows_keep fkey k012key hrows, fun t ht => ?_, ⟨hC12, hR12⟩,
-      (keeps_outside f12 (Or.inl (by rw [hZe, hCH]; decide))).zetas hz11, ?_⟩
+    refine ⟨keyRows_keep fkey k012key hrows, fun t ht => ?_, ⟨hC12, hR12⟩, ?_⟩
     · have htN : (Heap.Z_HAT + (1024 * t).toUInt64).toNat = Heap.Z_HAT.toNat + 1024 * t := by
         rw [UInt64.toNat_add Heap.Z_HAT, toNat_small (by omega)]; omega
       rw [hZs t ht]

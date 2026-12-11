@@ -44,10 +44,6 @@ theorem Outside.widen {a b : UInt64} {m n : Nat} {s s' : SvmState} (h : Outside 
     (hab : b.toNat ≤ a.toNat ∧ a.toNat + m ≤ b.toNat + n) : Outside b n s s' :=
   fun x hx => h x (by omega)
 
-theorem zetas_outside {a : UInt64} {m : Nat} {s s' : SvmState} (h : Outside a m s s')
-    (hz : ZetasIs s Heap.ZETAS) (hd : Heap.ZETAS.toNat + 1024 ≤ a.toNat) : ZetasIs s' Heap.ZETAS :=
-  fun k hk => by rw [coeff_outside h (by decide) (Or.inl hd) k hk]; exact hz k hk
-
 theorem polyIs_outside {a p : UInt64} {m : Nat} {s s' : SvmState} {P : Poly} (h : Outside a m s s')
     (hP : PolyIs s p P) (hp : p.toNat + 1024 ≤ 2 ^ 64)
     (hd : p.toNat + 1024 ≤ a.toNat ∨ a.toNat + m ≤ p.toNat) : PolyIs s' p P :=
@@ -58,7 +54,7 @@ set_option maxHeartbeats 2000000 in
 theorem responses_loop (sig : UInt64) (hsig : Heap.END.toNat ≤ sig.toNat)
     (hsig2 : sig.toNat + 2420 ≤ 2 ^ 64) (s0 : SvmState) :
     ∀ (m : Nat) (s : SvmState) (t : UInt64), 4 - t.toNat = m → t.toNat ≤ 4 →
-      Outside Heap.Z_HAT 4096 s0 s → ZetasIs s Heap.ZETAS →
+      Outside Heap.Z_HAT 4096 s0 s →
       (∀ u, u < t.toNat → PolyIs s (Heap.Z_HAT + (1024 * u).toUInt64) (zHatAt s0 sig u) ∧
         Reduced (zHatAt s0 sig u)) →
       ((∀ u, t.toNat ≤ u → u < 4 → zOk s0 sig u = true) →
@@ -68,18 +64,17 @@ theorem responses_loop (sig : UInt64) (hsig : Heap.END.toNat ≤ sig.toNat)
           Outside Heap.Z_HAT 4096 s0 s') ∧
       ((∃ u, t.toNat ≤ u ∧ u < 4 ∧ zOk s0 sig u = false) →
         ∃ s', responses sig t s = .err MlDsaError.invalidSignature.err s') := by
-  have hZ : Heap.Z_HAT.toNat = 12884904448 := by decide
-  have hE : Heap.END.toNat = 12884911472 := by decide
-  have hZe : Heap.ZETAS.toNat = 12884902400 := by decide
+  have hZ : Heap.Z_HAT.toNat = 12884903424 := by decide
+  have hE : Heap.END.toNat = 12884910448 := by decide
   intro m
   induction m with
   | zero =>
-    intro s t hm ht hf hz hP
+    intro s t hm ht hf hP
     have ht4 : t.toNat = 4 := by omega
     rw [responses, dite_neg' (by intro h; have := UInt64.lt_iff_toNat_lt.mp h; simp [L] at this; omega)]
     refine ⟨fun _ => ⟨s, rfl, fun u hu => hP u (by omega), hf⟩, fun ⟨u, h1, h2, _⟩ => by omega⟩
   | succ m ih =>
-    intro s t hm ht hf hz hP
+    intro s t hm ht hf hP
     have ht4 : t.toNat < 4 := by omega
     rw [responses, dite_pos' (UInt64.lt_iff_toNat_lt.mpr (by simp [L]; omega))]
     have haddrZ : Heap.Z_HAT + t * POLY_BYTES = Heap.Z_HAT + (1024 * t.toNat).toUInt64 := by
@@ -108,14 +103,11 @@ theorem responses_loop (sig : UInt64) (hsig : Heap.END.toNat ≤ sig.toNat)
       rw [ite_pos' hok] at hdec
       obtain ⟨s1, e1, hP1, hf1⟩ := hdec
       rw [bind_ok e1]
-      have hz1 : ZetasIs s1 Heap.ZETAS := zetas_outside hf1 hz (by rw [hout, hZe, hZ]; omega)
-      obtain ⟨s2, e2, hP2, hR2, hf2⟩ := ntt_spec (Heap.Z_HAT + (1024 * t.toNat).toUInt64) Heap.ZETAS
-        (by rw [hout]; omega) (by decide) (by rw [hout]; omega) s1 _ hP1
-        (reduced_mapMod _ (zOf_size _ _)) hz1
+      obtain ⟨s2, e2, hP2, hR2, hf2⟩ := ntt_spec (Heap.Z_HAT + (1024 * t.toNat).toUInt64)
+        (by rw [hout]; omega) s1 _ hP1 (reduced_mapMod _ (zOf_size _ _))
       rw [bind_ok e2]
       have hfs : Outside Heap.Z_HAT 4096 s0 s2 :=
         hf.trans ((hf1.trans hf2).widen (by rw [hout]; omega))
-      have hz2 : ZetasIs s2 Heap.ZETAS := zetas_outside hf2 hz1 (by rw [hout, hZe, hZ]; omega)
       have hP' : ∀ u, u < (t + 1).toNat →
           PolyIs s2 (Heap.Z_HAT + (1024 * u).toUInt64) (zHatAt s0 sig u) ∧ Reduced (zHatAt s0 sig u) := by
         intro u hu
@@ -125,7 +117,7 @@ theorem responses_loop (sig : UInt64) (hsig : Heap.END.toNat ≤ sig.toNat)
             rw [UInt64.toNat_add, toNat_small (by omega)]; omega
           exact ⟨polyIs_outside (hf1.trans hf2) (hP u (by omega)).1 (by rw [hu']; omega)
             (by rw [hu', hout]; omega), (hP u (by omega)).2⟩
-      obtain ⟨hgood, hbad⟩ := ih s2 (t + 1) (by rw [ht1]; omega) (by rw [ht1]; omega) hfs hz2 hP'
+      obtain ⟨hgood, hbad⟩ := ih s2 (t + 1) (by rw [ht1]; omega) (by rw [ht1]; omega) hfs hP'
       refine ⟨fun hall => hgood (fun u h1 h2 => hall u (by omega) h2), fun ⟨u, h1, h2, h3⟩ => ?_⟩
       have hut : u ≠ t.toNat := by intro e; subst e; unfold zOk at h3; rw [hok] at h3; simp at h3
       exact hbad ⟨u, by rw [ht1]; omega, h2, h3⟩

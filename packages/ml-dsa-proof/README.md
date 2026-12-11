@@ -30,7 +30,7 @@ All depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.
 | `Stream` | A byte-at-a-time sponge model equals FIPS 202's SHAKE (`squeeze_absorb`) |
 | `SpongeBytes`, `Absorb`, `Sponge` | The program's init, absorb, finish and squeeze follow the model |
 | `Rej`, `Ball` | RejNTTPoly and SampleInBall (Algorithms 30 and 29), with Appendix C's limits |
-| `Ntt` | The zetas table, NTT and NTT⁻¹ (Appendix B, Algorithms 41 and 42) |
+| `Ntt` | NTT and NTT⁻¹ (Algorithms 41 and 42), reading the program's read-only zetas table, proved equal to Appendix B's |
 | `Decode`, `Hint` | `t1` and `z` unpacking with the norm check; `HintBitUnpack`, `UseHint`, `w1Encode` |
 | `Accumulate`, `Responses`, `Rows`, `Compare` | The row arithmetic, the responses, the rows, `c̃ = c̃′` |
 | `Keeps` | Regions a step leaves alone, from every kind of frame |

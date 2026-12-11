@@ -1,7 +1,7 @@
 # ADR 0001: On-chain ML-DSA verifier
 
 Status: accepted · Living design
-Updated: 2026-12-10
+Updated: 2026-12-11
 
 ## Scope and concepts
 
@@ -42,7 +42,7 @@ does, with a lane-at-a-time fast path when aligned.
 **Preparing a key.** `ExpandA(ρ)` (sixteen polynomials sampled from SHAKE128) and
 `NTT(t1 · 2^d)` depend only on the public key and cost about 1.3 million compute units, nearly a
 whole transaction's budget. They are computed once, one row of `Â` per `PrepareRow` instruction
-(about 333,000 units each), into a key account that `InitKey` created with `pk` and
+(about 321,000 units each), into a key account that `InitKey` created with `pk` and
 `tr = H(pk, 64)`. `Verify` reads them from there and refuses a key whose four rows are not all
 prepared. Anyone may prepare a row: it depends only on the stored public key.
 
@@ -54,18 +54,20 @@ which also carry `InitKey`'s 1,312-byte public key. Instructions and layouts are
 
 **Arithmetic.** Coefficients are `u32` in `[0, q)`; a product is below `q² < 2^46`, so plain
 64-bit multiplication and `%` compute FIPS 204's arithmetic directly, with no Montgomery form.
-The NTT and NTT⁻¹ follow Algorithms 41 and 42's loop nest exactly; the zetas table is built at the
-start of each instruction from `ζ` by walking `BitRev8`.
+The NTT and NTT⁻¹ follow Algorithms 41 and 42's loop nest exactly. The zetas table is a constant
+in the program's read-only data (`.rodata`, lean-svm#47), proved equal to FIPS 204's Appendix B;
+until lean-svm had read-only tables, each instruction rebuilt it on the heap from `ζ` by walking
+`BitRev8`, which cost about 5,000 units per verification and 10,000 per prepared row.
 
-**Working memory** is the program heap (9,584 of the 32 KiB Solana maps). A row of
+**Working memory** is the program heap (8,560 of the 32 KiB Solana maps). A row of
 `Â ∘ ẑ − ĉ ∘ t̂` is accumulated with one reduction for the four products, inverted, and passed
 through `UseHint` and `w1Encode` before the next row, so only one row is ever held.
 
 ## Compute budget
 
-Measured on a surfnet and on devnet for the certified build (19,952 B): 658,374, 886,923 and
-1,167,444 compute units on the three valid NIST vectors, whose messages are 1,268, 4,193 and
-7,872 bytes. Without the message, a verification costs about 560,000 units: nine NTTs (about
+Measured on devnet for the certified build (20,560 B, with the zetas table in `.rodata` and
+lean-svm of 2026-12-11): 639,354, 867,918 and 1,148,469 compute units on the three valid NIST vectors, whose messages are 1,268, 4,193 and
+7,872 bytes. Without the message, a verification costs about 545,000 units: nine NTTs (about
 30,000 each), sampling the challenge, decoding, the rows, and two SHAKE256 hashes. Hashing the
 message to `μ` costs about 80 units per byte.
 
@@ -104,7 +106,7 @@ Keccak round so the compiler stops spilling, by storing the column parities and 
   the 12 invalid ones, then three refusals: a write past a buffer's end (`2`), a write by a key
   that is not its authority (`3`), and a `Verify` against an unprepared key (`4`). Every buffer
   and key account must close.
-- **Compiler:** the deployed build passes lean-svm's certification (lowering, 599 optimizer steps,
+- **Compiler:** the deployed build passes lean-svm's certification (lowering, 594 optimizer steps,
   register allocation and code generation).
 - **Equivalence, in the kernel:** `processVerify_spec` proves that `Verify` succeeds exactly when
   `MlDsa.verify ML_DSA_44` accepts, for every input and every prepared key; `prepareRow_spec`

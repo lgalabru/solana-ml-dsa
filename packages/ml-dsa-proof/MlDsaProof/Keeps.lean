@@ -7,7 +7,7 @@ import MlDsaProof.Ball
 `Keeps a n s s'`: the bytes `a … a + n − 1` are the same in `s'` as in `s`. Every step lemma
 states the memory it may change in its own form (`SpongeFrame`, `Outside`, `FrameExcept`,
 `BallFrame`); each converts to `Keeps` for a region clear of it, and `Keeps` carries polynomials,
-the zetas table, the hint and byte strings across.
+the hint and byte strings across.
 -/
 
 open LeanSVM MlDsa MlDsaProgram
@@ -54,13 +54,9 @@ theorem Keeps.polyIs {p : UInt64} {s s' : SvmState} {P : Poly} (h : Keeps p 1024
     (hp : p.toNat + 1024 ≤ 2 ^ 64) (hP : PolyIs s p P) : PolyIs s' p P :=
   fun j hj => by rw [coeff_congr hp (fun x h1 h2 => h x h1 h2) j hj]; exact hP j hj
 
-theorem Keeps.zetas {s s' : SvmState} (h : Keeps Heap.ZETAS 1024 s s') (hz : ZetasIs s Heap.ZETAS) :
-    ZetasIs s' Heap.ZETAS :=
-  fun k hk => by rw [coeff_congr (by decide) (fun x h1 h2 => h x h1 h2) k hk]; exact hz k hk
-
 theorem Keeps.hint {s s' : SvmState} {H : Array (Array Bool)} (h : Keeps Heap.HINT 1024 s s')
     (hH : HintIs s Heap.HINT H) : HintIs s' Heap.HINT H := by
-  have hH0 : Heap.HINT.toNat = 12884910400 := by decide
+  have hH0 : Heap.HINT.toNat = 12884909376 := by decide
   intro i hi j hj
   have hx : (Heap.HINT + (256 * i + j).toUInt64).toNat = Heap.HINT.toNat + (256 * i + j) := by
     rw [UInt64.toNat_add Heap.HINT, toNat_small (by omega)]; rw [hH0]; omega

@@ -6,7 +6,7 @@ Authors: Ludo Galabru · Started: 2026-12-10
 ## Problem
 
 The verifier hashes the message to `μ` in the `Verify` transaction, at about 80 compute units
-per byte on top of about 560,000 for the rest. Messages beyond about 10 KB do not fit the 1.4
+per byte on top of about 545,000 for the rest. Messages beyond about 10 KB do not fit the 1.4
 million units of a transaction. It also implements only ML-DSA-44 and the pure interface.
 
 ## Sketch
@@ -40,3 +40,5 @@ million units of a transaction. It also implements only ML-DSA-44 and the pure i
 ## What we learned
 
 - 2026-12-10: the 7,872-byte NIST vector costs 1,167,444 units; the fixed part is about 560,000.
+- 2026-12-11: with the zetas table in `.rodata` and lean-svm's register-allocation fix, 1,148,469
+  units; the fixed part is about 545,000.

@@ -20,7 +20,7 @@ def expandRow (rho : Shake.Bytes) (r : Nat) : Option (List Poly) :=
 /-- What `prepareRow key r` may change outside the heap: row `r`'s 5,120 bytes and the rows word
 at `key`. -/
 def PrepFrame (key : UInt64) (r : Nat) (s s' : SvmState) : Prop :=
-  ∀ x : UInt64, 12884911472 ≤ x.toNat →
+  ∀ x : UInt64, 12884910448 ≤ x.toNat →
     (x.toNat < (rowPtr key r).toNat ∨ (rowPtr key r).toNat + 5120 ≤ x.toNat) →
     (x.toNat < key.toNat ∨ key.toNat + 8 ≤ x.toNat) → s'.mem x = s.mem x
 
@@ -246,25 +246,18 @@ theorem prepareRow_spec (key : UInt64) (hkey : Far key 21864) (r : UInt64) (hr :
     | none => ∃ s', prepareRow key r s = .err MlDsaError.samplingLimit.err s' := by
   have hk1 := hkey.1; have hk2 := hkey.2
   have hSP := SP_toNat
-  have hZe : Heap.ZETAS.toNat = 12884902400 := by decide
   have hR0 := rowPtr_toNat' hkey hr
   have hrow : key + KEY_POLYS + r * ROW_BYTES = rowPtr key r.toNat := by
     unfold rowPtr; rw [UInt64.add_assoc]; congr 1; apply UInt64.toNat_inj.mp
     rw [UInt64.toNat_add, UInt64.toNat_mul, toNat_small (by omega)]
     simp [KEY_POLYS, KEY_TR, KEY_PK, PK64, ROW_BYTES, L, POLY_BYTES]; omega
   rw [prepareRow]
-  -- the zetas table
-  obtain ⟨s1, e1, z1, f1⟩ := initZetas_spec Heap.ZETAS (by decide) s
-  rw [bind_ok e1]
   dsimp only
   rw [hrow]
   -- the row of `Â`
-  have hrho : s1.readBytes (key + 8) 32 = (s.readBytes (key + 8) 1312).take 32 := by
-    have h8 : (key + 8).toNat = key.toNat + 8 := by
-      rw [UInt64.toNat_add, show (8 : UInt64).toNat = 8 from rfl]; omega
-    rw [readBytes_take' _ _ _ _ (by decide)]
-    exact (keeps_outside f1 (Or.inr (by rw [h8, hZe]; omega))).readBytes (by rw [h8]; omega)
-  have loop := expandRow_loop key hkey r hr s1 4 s1 0 rfl (by decide) (fun _ _ _ => rfl)
+  have hrho : s.readBytes (key + 8) 32 = (s.readBytes (key + 8) 1312).take 32 :=
+    (readBytes_take' _ _ _ _ (by decide)).symm
+  have loop := expandRow_loop key hkey r hr s 4 s 0 rfl (by decide) (fun _ _ _ => rfl)
     (fun u hu => absurd hu (Nat.not_lt_zero _))
   rw [hrho] at loop
   rw [expandRow_eq]
@@ -299,29 +292,22 @@ theorem prepareRow_spec (key : UInt64) (hkey : Far key 21864) (r : UInt64) (hr :
       (rowPtr key r.toNat + (4096 : Nat).toUInt64) (by rw [hsrcN]; omega) (by rw [hTN]; omega)
       (Or.inl (by rw [hsrcN, hTN]; omega)) s2
     rw [bind_ok e3]
-    have hz3 : ZetasIs s3 Heap.ZETAS := Keeps.zetas
-      ((keeps_frameExcept f2 (Or.inr (by rw [hZe, hSP]; decide))
-        (Or.inl (by rw [hZe, hR0]; omega))).trans
-        (keeps_outside f3 (Or.inl (by rw [hZe, hTN]; omega)))) z1
     obtain ⟨s4, e4, hP4, hr4, f4⟩ :=
-      ntt_spec (rowPtr key r.toNat + (4096 : Nat).toUInt64) Heap.ZETAS
-      (by rw [hTN]; omega) (by decide) (Or.inr (by rw [hTN, hZe]; omega)) s3 _ hP3 (reduced_t1 _)
-      hz3
+      ntt_spec (rowPtr key r.toNat + (4096 : Nat).toUInt64)
+      (by rw [hTN]; omega) s3 _ hP3 (reduced_t1 _)
     rw [bind_ok e4]
     have ht1 : s2.readBytes (key + 8 + (32 + r.toNat * 320).toUInt64) 320 =
         s.readBytes (key + 8 + (32 + r.toNat * 320).toUInt64) 320 :=
-      ((keeps_outside f1 (Or.inr (by rw [hsrcN, hZe]; omega))).trans
-        (keeps_frameExcept f2 (Or.inr (by rw [hsrcN, hSP]; unfold SPONGE_REGION; omega))
-          (Or.inl (by rw [hsrcN, hR0]; omega)))).readBytes (by rw [hsrcN]; omega)
+      (keeps_frameExcept f2 (Or.inr (by rw [hsrcN, hSP]; unfold SPONGE_REGION; omega))
+          (Or.inl (by rw [hsrcN, hR0]; omega))).readBytes (by rw [hsrcN]; omega)
     rw [ht1, ← tRow_eq s key r.toNat hr] at hP4 hr4
     -- the rows word
     rw [bind_loadU64, storeU64_run, show key + KEY_ROWS = key from UInt64.add_zero key]
     have k4 : Keeps key 8 s s4 :=
-      (keeps_outside f1 (Or.inr (by rw [hZe]; omega))).trans
-        ((keeps_frameExcept f2 (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega))
+      (keeps_frameExcept f2 (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega))
           (Or.inl (by rw [hR0]; omega))).trans
         ((keeps_outside f3 (Or.inl (by rw [hTN]; omega))).trans
-          (keeps_outside f4 (Or.inl (by rw [hTN]; omega)))))
+          (keeps_outside f4 (Or.inl (by rw [hTN]; omega))))
     have hw : s4.readU64 key = s.readU64 key :=
       LeanSVM.Verify.readU64_eq_of_memEqRange (by omega) (fun x hx => k4 x hx.1 hx.2)
     rw [hw]
@@ -339,8 +325,7 @@ theorem prepareRow_spec (key : UInt64) (hkey : Far key 21864) (r : UInt64) (hr :
       rw [LeanSVM.Verify.mem_writeU64_outside_span _ _ _ _ (by omega) (fun h => by
           unfold LeanSVM.Verify.inSpan at h; rw [show (8 : UInt64).toNat = 8 from rfl] at h; omega),
         f4 x (by rw [hTN]; omega), f3 x (by rw [hTN]; omega),
-        f2 x (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega)) (by omega),
-        f1 x (Or.inr (by rw [hZe]; omega))]
+        f2 x (Or.inr (by rw [hSP]; unfold SPONGE_REGION; omega)) (by omega)]
 
 
 end MlDsaProof

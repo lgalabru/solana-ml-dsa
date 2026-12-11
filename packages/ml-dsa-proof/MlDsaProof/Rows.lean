@@ -39,7 +39,6 @@ structure RowInputs (s : SvmState) (key : UInt64) (Arow : Nat → List Poly) (Tr
   key : KeyRows s key Arow Trow
   z : ∀ t, t < 4 → PolyIs s (Heap.Z_HAT + (1024 * t).toUInt64) Zs[t]! ∧ Reduced Zs[t]!
   c : PolyIs s Heap.C_HAT C ∧ Reduced C
-  zetas : ZetasIs s Heap.ZETAS
   hint : HintIs s Heap.HINT H
 
 theorem toUInt64_add (a b : Nat) : (a + b).toUInt64 = a.toUInt64 + b.toUInt64 := by
@@ -62,13 +61,12 @@ theorem rows_loop (key : UInt64) (hkey : Heap.END.toNat ≤ key.toNat)
       ∃ s', rows key i s = .ok () s' ∧
         (∀ u, u < 4 → s'.readBytes (Heap.W1 + (192 * u).toUInt64) 192 = rowBytes H Arow Trow Zs C u) ∧
         Outside Heap.ACC 1792 s0 s' := by
-  have hA : Heap.ACC.toNat = 12884908544 := by decide
-  have hW : Heap.W1.toNat = 12884909568 := by decide
-  have hE : Heap.END.toNat = 12884911472 := by decide
-  have hZ : Heap.Z_HAT.toNat = 12884904448 := by decide
-  have hC : Heap.C_HAT.toNat = 12884903424 := by decide
-  have hZe : Heap.ZETAS.toNat = 12884902400 := by decide
-  have hH : Heap.HINT.toNat = 12884910400 := by decide
+  have hA : Heap.ACC.toNat = 12884907520 := by decide
+  have hW : Heap.W1.toNat = 12884908544 := by decide
+  have hE : Heap.END.toNat = 12884910448 := by decide
+  have hZ : Heap.Z_HAT.toNat = 12884903424 := by decide
+  have hC : Heap.C_HAT.toNat = 12884902400 := by decide
+  have hH : Heap.HINT.toNat = 12884909376 := by decide
   intro m
   induction m with
   | zero =>
@@ -94,12 +92,11 @@ theorem rows_loop (key : UInt64) (hkey : Heap.END.toNat ≤ key.toNat)
       (by rw [hrowN]; omega) (Arow i.toNat) Zs C (Trow i.toNat) 256 s 0 rfl (by decide) hacc
     rw [bind_ok e1]
     have hf01 : Outside Heap.ACC 1792 s0 s1 := hf.trans (hf1.widen (by omega))
-    have hz1 : ZetasIs s1 Heap.ZETAS := zetas_outside hf01 hin.zetas (by rw [hZe, hA]; omega)
     have hP1 : PolyIs s1 Heap.ACC (rowSpec (Arow i.toNat) Zs C (Trow i.toNat)) :=
       fun t ht => hpost1 t (by simp) ht
     -- NTT⁻¹
-    obtain ⟨s2, e2, hP2, hr2, hf2⟩ := invNtt_spec Heap.ACC Heap.ZETAS (by rw [hA]; decide) (by decide)
-      (by rw [hA, hZe]; omega) s1 _ hP1 (rowSpec_reduced _ _ _ _) hz1
+    obtain ⟨s2, e2, hP2, hr2, hf2⟩ := invNtt_spec Heap.ACC (by rw [hA]; decide) s1 _ hP1
+      (rowSpec_reduced _ _ _ _)
     rw [bind_ok e2]
     have hf02 : Outside Heap.ACC 1792 s0 s2 := hf01.trans (hf2.widen (by omega))
     -- UseHint and w1Encode

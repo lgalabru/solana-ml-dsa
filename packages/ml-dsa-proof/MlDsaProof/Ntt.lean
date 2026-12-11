@@ -4,16 +4,13 @@ import MlDsaProof.Poly
 # NTT and NTT⁻¹ in place
 
 The program's `ntt` and `invNtt` (`MlDsaProgram.Poly`) transform the polynomial at `w` in place,
-reading `zetas` from a table at `Z` that `initZetas` fills. They compute FIPS 204's Algorithms 41
-and 42 (`MlDsa.ntt`, `MlDsa.invNtt`).
+reading `zetas` from the read-only table `ZETAS_TABLE` (`zetaAt`). They compute FIPS 204's
+Algorithms 41 and 42 (`MlDsa.ntt`, `MlDsa.invNtt`).
 -/
 
 open LeanSVM MlDsa MlDsaProgram
 
 namespace MlDsaProof
-
-/-- The zetas table (Appendix B) at `Z`. -/
-def ZetasIs (s : SvmState) (Z : UInt64) : Prop := ∀ k, k < 256 → coeff s Z k = zetas[k]!
 
 /-- A polynomial of 256 coefficients, each below `q`. -/
 def Reduced (P : Poly) : Prop := P.size = 256 ∧ ∀ j, j < 256 → P[j]! < q
@@ -112,12 +109,6 @@ theorem outside_coeffWrite {p : UInt64} (hp : p.toNat + 1024 ≤ 2 ^ 64) (s : Sv
   fun x hx => mem_writeU32_outside s _ x v (by rw [offset_toNat hp hi]; omega)
     (by rw [offset_toNat hp hi]; omega)
 
-/-- The zetas table survives changes outside it. -/
-theorem zetasIs_outside {s s' : SvmState} {w Z : UInt64} (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat) (hz : ZetasIs s Z)
-    (ho : Outside w 1024 s s') : ZetasIs s' Z := fun k hk => by
-  rw [← hz k hk]; exact coeff_congr hZ (fun x h1 h2 => ho x (by omega)) k hk
-
 /-- `zetas` entries are reduced. -/
 theorem zetas_lt {k : Nat} (hk : k < 256) : zetas[k]! < q := by
   unfold zetas; rw [getElem!_map_range _ _ _ hk]; exact Nat.mod_lt _ (by decide)
@@ -174,78 +165,20 @@ theorem loop_run {α : Type} (f : UInt64 → SolanaM Unit) (bound : UInt64)
 
 /-! ### The zetas table -/
 
-set_option maxRecDepth 4000 in
-/-- `BitRev8` on `[0, 256)`: the program's bit operations agree with the specification's bit
-lists, and the permutation is its own inverse. A closed check of 256 cases. -/
-theorem bitRev8_facts : ∀ m, m < 256 →
-    (MlDsaProgram.bitRev8 m.toUInt64).toNat = MlDsa.bitRev8 m ∧ MlDsa.bitRev8 m < 256 ∧
-      MlDsa.bitRev8 (MlDsa.bitRev8 m) = m := by
-  decide
+/-- The program's read-only table is FIPS 204's (Appendix B), entry by entry. A closed check of
+256 cases. -/
+theorem zetas_table : ∀ k, k < 256 → (ZETAS_TABLE[k]!).toNat = MlDsa.zetas[k]! := by
+  decide +kernel
 
-/-- The program's `bitRev8` is the specification's on a `u64` below 256. -/
-theorem prog_bitRev8 {i : UInt64} (hi : i.toNat < 256) :
-    (MlDsaProgram.bitRev8 i).toNat = MlDsa.bitRev8 i.toNat := by
-  have := (bitRev8_facts i.toNat hi).1
-  rwa [show i.toNat.toUInt64 = i from UInt64.toNat_inj.mp (by simp [Nat.toUInt64])] at this
+/-- The table has 256 entries. -/
+theorem zetas_table_size : ZETAS_TABLE.size = 256 := by decide +kernel
 
-/-- `ζ^i mod q · ζ mod q = ζ^(i+1) mod q`, computed in `u64`. -/
-theorem power_step {power : UInt64} {i : Nat} (hp : power.toNat = zeta ^ i % q) :
-    (power * ZETA % Q).toNat = zeta ^ (i + 1) % q := by
-  have hlt := Nat.mod_lt (zeta ^ i) (show q > 0 by decide)
-  have := q_val
-  rw [UInt64.toNat_mod, u64_mul_toNat (by rw [hp, show ZETA.toNat = 1753 from rfl]; omega), hp,
-    Q_toNat,     show ZETA.toNat = zeta from rfl, Nat.pow_succ, Nat.mod_mul_mod]
-
-/-- `zetasLoop` from `i`: entry `BitRev8(m)` holds `ζ^m mod q` for every `m ≥ i`, the others
-keep their value, and nothing outside the table changes. -/
-theorem zetasLoop_run {Z : UInt64} (hZ : Z.toNat + 1024 ≤ 2 ^ 64) :
-    ∀ (k : Nat) (i power : UInt64) (s : SvmState), i.toNat + k = 256 →
-      power.toNat = zeta ^ i.toNat % q →
-      ∃ s', zetasLoop Z power i s = .ok () s' ∧ Outside Z 1024 s s' ∧
-        ∀ m, m < 256 → coeff s' Z (MlDsa.bitRev8 m) =
-          if m < i.toNat then coeff s Z (MlDsa.bitRev8 m) else zeta ^ m % q := by
-  intro k
-  induction k with
-  | zero =>
-    intro i power s hk _
-    have hi : ¬ i < 256 := fun h => by have := UInt64.lt_iff_toNat_lt.mp h; simp at this; omega
-    refine ⟨s, by rw [zetasLoop.eq_1, dite_neg' hi]; rfl, fun _ _ => rfl, fun m hm => ?_⟩
-    rw [ite_pos' (by omega)]
-  | succ k ih =>
-    intro i power s hk hp
-    have hi' : i.toNat < 256 := by omega
-    have hi : i < 256 := UInt64.lt_iff_toNat_lt.mpr hi'
-    obtain ⟨_, hbr, hinv⟩ := bitRev8_facts i.toNat hi'
-    have hpq : power.toNat < 2 ^ 32 := by
-      have := Nat.mod_lt (zeta ^ i.toNat) (show q > 0 by decide); have := q_val; omega
-    rw [zetasLoop.eq_1, dite_pos' hi, bind_storeU32,
-      four_mul_eq _ (by rw [prog_bitRev8 hi']; omega), prog_bitRev8 hi']
-    obtain ⟨s', e, ho, hv⟩ := ih (i + 1) (power * ZETA % Q)
-      (s.writeU32 (Z + (4 * MlDsa.bitRev8 i.toNat).toUInt64) power.toUInt32)
-      (by rw [LeanSVM.Loop.toNat_succ_of_lt hi]; omega)
-      (by rw [LeanSVM.Loop.toNat_succ_of_lt hi]; exact power_step hp)
-    refine ⟨s', e, outside_trans (outside_coeffWrite hZ s hbr _) ho, fun m hm => ?_⟩
-    rw [hv m hm, LeanSVM.Loop.toNat_succ_of_lt hi, coeff_writeU32 s Z hZ _ _ hbr
-      (bitRev8_facts m hm).2.1]
-    by_cases e1 : m < i.toNat
-    · have : MlDsa.bitRev8 m ≠ MlDsa.bitRev8 i.toNat := fun h => by
-        have := congrArg MlDsa.bitRev8 h; rw [(bitRev8_facts m hm).2.2, hinv] at this; omega
-      rw [ite_pos' (by omega), ite_neg' this, ite_pos' e1]
-    · rw [ite_neg' e1]
-      by_cases e2 : m = i.toNat
-      · subst e2; rw [ite_pos' (by omega), ite_pos' rfl, toUInt32_toNat hpq, hp]
-      · rw [ite_neg' (by omega)]
-
-theorem initZetas_spec (Z : UInt64) (hZ : Z.toNat + 1024 ≤ 2 ^ 64) (s : SvmState) :
-    ∃ s', initZetas Z s = .ok () s' ∧ ZetasIs s' Z ∧ Outside Z 1024 s s' := by
-  obtain ⟨s', e, ho, hv⟩ := zetasLoop_run hZ 256 0 1 s rfl rfl
-  refine ⟨s', e, fun k hk => ?_, ho⟩
-  obtain ⟨_, hlt, hinv⟩ := bitRev8_facts k hk
-  have := hv (MlDsa.bitRev8 k) hlt
-  rw [show (0 : UInt64).toNat = 0 from rfl, hinv, ite_neg' (Nat.not_lt_zero _)] at this
-  unfold zetas
-  rw [getElem!_map_range _ _ _ hk]
-  exact this
+/-- `zetaAt k` is `zetas[k]`. -/
+theorem zetaAt_toNat {k : UInt64} (hk : k.toNat < 256) : (zetaAt k).toNat = zetas[k.toNat]! := by
+  have hs := zetas_table_size
+  unfold zetaAt
+  rw [rodataGetU32_of_lt _ _ (by rw [hs]; exact hk), UInt32.toNat_toUInt64,
+    ← getElem!_pos ZETAS_TABLE k.toNat (by rw [hs]; exact hk), zetas_table _ hk]
 
 /-! ### Butterflies -/
 
@@ -378,14 +311,12 @@ theorem layer_bounds {l : Nat} (hl : l < 8) : 2 ^ l ≤ 128 ∧ 0 < 128 / 2 ^ l 
   have : 2 ^ l ≤ 2 ^ 7 := Nat.pow_le_pow_right (by decide) (by omega)
   exact ⟨this, Nat.div_pos this (Nat.two_pow_pos _)⟩
 
-/-- One block of a forward layer in memory: load `zetas[2^l + b]`, run the block's butterflies. -/
-theorem nttBlocks_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
-    (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat)
-    {layer : UInt64} (hl : layer.toNat < 8) (s0 : SvmState) (hz : ZetasIs s0 Z) (b : UInt64)
+/-- One block of a forward layer in memory: read `zetas[2^l + b]`, run the block's butterflies. -/
+theorem nttBlocks_step {w : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
+    {layer : UInt64} (hl : layer.toNat < 8) (s0 : SvmState) (b : UInt64)
     (hb : b < 1 <<< layer) (s : SvmState) (P : Poly) (h : InPlace s0 s w P) :
-    ∃ s', nttBlocks w Z layer (128 >>> layer) b s =
-        nttBlocks w Z layer (128 >>> layer) (b + 1) s' ∧
+    ∃ s', nttBlocks w layer (128 >>> layer) b s =
+        nttBlocks w layer (128 >>> layer) (b + 1) s' ∧
       InPlace s0 s' w ((List.range' (2 * (128 / 2 ^ layer.toNat) * b.toNat)
         (128 / 2 ^ layer.toNat)).foldl
           (nttButterfly zetas[2 ^ layer.toNat + b.toNat]! (128 / 2 ^ layer.toNat)) P) := by
@@ -396,41 +327,41 @@ theorem nttBlocks_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
   have ⟨hp, hpos⟩ := layer_bounds hl
   have hk : (1 <<< layer + b).toNat = 2 ^ layer.toNat + b.toNat := by
     rw [u64_add_toNat (by rw [one_shl_toNat hl]; omega), one_shl_toNat hl]
-  have hzv := zetasIs_outside hZ hd hz h.2.2 (2 ^ layer.toNat + b.toNat) (by omega)
+  have hzv : (zetaAt (1 <<< layer + b)).toNat = zetas[2 ^ layer.toNat + b.toNat]! := by
+    rw [zetaAt_toNat (by omega), hk]
   have hst := start_toNat (len := 128 >>> layer) (b := b) (by rw [hlen]; omega)
-  unfold coeff at hzv
-  rw [nttBlocks.eq_1 w Z layer _ b, dite_pos' hb, bind_loadU32, four_mul_eq _ (by omega), hk]
+  rw [nttBlocks.eq_1 w layer _ b, dite_pos' hb]
   obtain ⟨s', e, h'⟩ := nttButterflies_run hw
-    (z := (s.readU32 (Z + (4 * (2 ^ layer.toNat + b.toNat)).toUInt64)).toUInt64)
+    (z := zetaAt (1 <<< layer + b))
     (start := (2 : UInt64) * (128 >>> layer) * b)
     (stop := (2 : UInt64) * (128 >>> layer) * b + 128 >>> layer)
-    (by rw [UInt32.toNat_toUInt64]; exact UInt32.toNat_lt _) (by rw [hlen]; exact hpos)
+    (by rw [hzv]; have := zetas_lt (k := 2 ^ layer.toNat + b.toNat) (by omega); have := q_val
+        omega)
+    (by rw [hlen]; exact hpos)
     (by rw [u64_add_toNat (by rw [hst, hlen]; omega), hst, hlen]; omega)
     (u64_add_toNat (by rw [hst, hlen]; omega)).symm s0 s P h
   rw [bind_ok e]
   refine ⟨s', rfl, ?_⟩
-  rw [UInt32.toNat_toUInt64, hzv, hst, hlen] at h'
+  rw [hzv, hst, hlen] at h'
   exact h'
 
 
 /-- One forward layer in memory. -/
-theorem nttLayers_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
-    (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat)
-    (s0 : SvmState) (hz : ZetasIs s0 Z) (layer : UInt64) (hl : layer < 8) (s : SvmState)
+theorem nttLayers_step {w : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
+    (s0 : SvmState) (layer : UInt64) (hl : layer < 8) (s : SvmState)
     (P : Poly) (h : InPlace s0 s w P) :
-    ∃ s', nttLayers w Z layer s = nttLayers w Z (layer + 1) s' ∧
+    ∃ s', nttLayers w layer s = nttLayers w (layer + 1) s' ∧
       InPlace s0 s' w (nttLayer P layer.toNat) := by
   have hl' : layer.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hl
-  obtain ⟨s', e, h'⟩ := loop_run (nttBlocks w Z layer (128 >>> layer)) (1 <<< layer)
+  obtain ⟨s', e, h'⟩ := loop_run (nttBlocks w layer (128 >>> layer)) (1 <<< layer)
     (fun s P => InPlace s0 s w P) (fun P b => (List.range' (2 * (128 / 2 ^ layer.toNat) * b)
       (128 / 2 ^ layer.toNat)).foldl
         (nttButterfly zetas[2 ^ layer.toNat + b]! (128 / 2 ^ layer.toNat)) P)
     (fun s => by
       rw [nttBlocks.eq_1, dite_neg' (Nat.lt_irrefl _ ∘ UInt64.lt_iff_toNat_lt.mp)]; rfl)
-    (nttBlocks_step hw hZ hd hl' s0 hz) (2 ^ layer.toNat) 0 s P
+    (nttBlocks_step hw hl' s0) (2 ^ layer.toNat) 0 s P
     (by rw [one_shl_toNat hl']; exact Nat.zero_add _) h
-  rw [nttLayers.eq_1 w Z layer, dite_pos' hl, bind_ok e]
+  rw [nttLayers.eq_1 w layer, dite_pos' hl, bind_ok e]
   refine ⟨s', rfl, ?_⟩
   unfold nttLayer
   rw [List.range_eq_range']
@@ -441,15 +372,14 @@ theorem ntt_eq (P : Poly) : MlDsa.ntt P = (List.range' 0 8).foldl nttLayer P := 
   rw [← List.range_eq_range']; rfl
 
 
-theorem ntt_spec (w Z : UInt64) (hw : w.toNat + 1024 ≤ 2 ^ 64) (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat) (s : SvmState) (P : Poly)
-    (hP : PolyIs s w P) (hr : Reduced P) (hz : ZetasIs s Z) :
-    ∃ s', MlDsaProgram.ntt w Z s = .ok () s' ∧ PolyIs s' w (MlDsa.ntt P) ∧
+theorem ntt_spec (w : UInt64) (hw : w.toNat + 1024 ≤ 2 ^ 64) (s : SvmState) (P : Poly)
+    (hP : PolyIs s w P) (hr : Reduced P) :
+    ∃ s', MlDsaProgram.ntt w s = .ok () s' ∧ PolyIs s' w (MlDsa.ntt P) ∧
       Reduced (MlDsa.ntt P) ∧ Outside w 1024 s s' := by
-  obtain ⟨s', e, h'⟩ := loop_run (nttLayers w Z) 8 (fun s' P => InPlace s s' w P) nttLayer
+  obtain ⟨s', e, h'⟩ := loop_run (nttLayers w) 8 (fun s' P => InPlace s s' w P) nttLayer
     (fun s => by
       rw [nttLayers.eq_1, dite_neg' (Nat.lt_irrefl _ ∘ UInt64.lt_iff_toNat_lt.mp)]; rfl)
-    (nttLayers_step hw hZ hd s hz) 8 0 s P rfl ⟨hP, hr, fun _ _ => rfl⟩
+    (nttLayers_step hw s) 8 0 s P rfl ⟨hP, hr, fun _ _ => rfl⟩
   rw [ntt_eq]
   exact ⟨s', e, h'⟩
 
@@ -474,15 +404,13 @@ theorem invIndex_toNat {l b : UInt64} (hl : l.toNat < 8) (hb : b.toNat < 128 / 2
       (by rw [hs, show (1 : UInt64).toNat = 1 from rfl]; omega)), hs]; rfl
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h1]
 
-/-- One block of an inverse layer in memory: load `zetas[256/2^l − 1 − b]`, negate it, run the
+/-- One block of an inverse layer in memory: read `zetas[256/2^l − 1 − b]`, negate it, run the
 block's butterflies. -/
-theorem invNttBlocks_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
-    (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat)
-    {layer : UInt64} (hl : layer.toNat < 8) (s0 : SvmState) (hz : ZetasIs s0 Z) (b : UInt64)
+theorem invNttBlocks_step {w : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
+    {layer : UInt64} (hl : layer.toNat < 8) (s0 : SvmState) (b : UInt64)
     (hb : b < 128 >>> layer) (s : SvmState) (P : Poly) (h : InPlace s0 s w P) :
-    ∃ s', invNttBlocks w Z layer (1 <<< layer) b s =
-        invNttBlocks w Z layer (1 <<< layer) (b + 1) s' ∧
+    ∃ s', invNttBlocks w layer (1 <<< layer) b s =
+        invNttBlocks w layer (1 <<< layer) (b + 1) s' ∧
       InPlace s0 s' w ((List.range' (2 * 2 ^ layer.toNat * b.toNat) (2 ^ layer.toNat)).foldl
           (invNttButterfly (q - zetas[256 / 2 ^ layer.toNat - 1 - b.toNat]!)
             (2 ^ layer.toNat)) P) := by
@@ -496,18 +424,18 @@ theorem invNttBlocks_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
   have hk := invIndex_toNat hl hB
   have hK : 256 / 2 ^ layer.toNat - 1 - b.toNat < 256 := by
     have := Nat.div_le_self 256 (2 ^ layer.toNat); omega
-  have hzv := zetasIs_outside hZ hd hz h.2.2 _ hK
+  have hzv : (zetaAt (256 >>> layer - 1 - b)).toNat =
+      zetas[256 / 2 ^ layer.toNat - 1 - b.toNat]! := by
+    rw [zetaAt_toNat (by rw [hk]; exact hK), hk]
   have hzl := zetas_lt hK
   have hst := start_toNat (len := 1 <<< layer) (b := b) (by rw [hlen]; omega)
-  unfold coeff at hzv
-  rw [invNttBlocks.eq_1 w Z layer _ b, dite_pos' hb, bind_loadU32, four_mul_eq _ (by omega), hk]
-  have hzn :
-      (Q - (s.readU32 (Z + (4 * (256 / 2 ^ layer.toNat - 1 - b.toNat)).toUInt64)).toUInt64).toNat
-        = q - zetas[256 / 2 ^ layer.toNat - 1 - b.toNat]! := by
+  rw [invNttBlocks.eq_1 w layer _ b, dite_pos' hb]
+  have hzn : (Q - zetaAt (256 >>> layer - 1 - b)).toNat
+      = q - zetas[256 / 2 ^ layer.toNat - 1 - b.toNat]! := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-      rw [UInt32.toNat_toUInt64, hzv, Q_toNat]; omega)), UInt32.toNat_toUInt64, hzv, Q_toNat]
+      rw [hzv, Q_toNat]; omega)), hzv, Q_toNat]
   obtain ⟨s', e, h'⟩ := invNttButterflies_run hw
-    (z := Q - (s.readU32 (Z + (4 * (256 / 2 ^ layer.toNat - 1 - b.toNat)).toUInt64)).toUInt64)
+    (z := Q - zetaAt (256 >>> layer - 1 - b))
     (start := (2 : UInt64) * (1 <<< layer) * b)
     (stop := (2 : UInt64) * (1 <<< layer) * b + 1 <<< layer)
     (by rw [hzn]; omega) (by rw [hlen]; exact hpos)
@@ -520,24 +448,22 @@ theorem invNttBlocks_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
 
 
 /-- One inverse layer in memory. -/
-theorem invNttLayers_step {w Z : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
-    (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat)
-    (s0 : SvmState) (hz : ZetasIs s0 Z) (layer : UInt64) (hl : layer < 8) (s : SvmState)
+theorem invNttLayers_step {w : UInt64} (hw : w.toNat + 1024 ≤ 2 ^ 64)
+    (s0 : SvmState) (layer : UInt64) (hl : layer < 8) (s : SvmState)
     (P : Poly) (h : InPlace s0 s w P) :
-    ∃ s', invNttLayers w Z layer s = invNttLayers w Z (layer + 1) s' ∧
+    ∃ s', invNttLayers w layer s = invNttLayers w (layer + 1) s' ∧
       InPlace s0 s' w (invNttLayer P layer.toNat) := by
   have hl' : layer.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hl
-  obtain ⟨s', e, h'⟩ := loop_run (invNttBlocks w Z layer (1 <<< layer)) (128 >>> layer)
+  obtain ⟨s', e, h'⟩ := loop_run (invNttBlocks w layer (1 <<< layer)) (128 >>> layer)
     (fun s P => InPlace s0 s w P) (fun P b => (List.range' (2 * 2 ^ layer.toNat * b)
       (2 ^ layer.toNat)).foldl
         (invNttButterfly (q - zetas[256 / 2 ^ layer.toNat - 1 - b]!) (2 ^ layer.toNat)) P)
     (fun s => by
       rw [invNttBlocks.eq_1, dite_neg' (Nat.lt_irrefl _ ∘ UInt64.lt_iff_toNat_lt.mp)]; rfl)
-    (invNttBlocks_step hw hZ hd hl' s0 hz) (128 / 2 ^ layer.toNat) 0 s P
+    (invNttBlocks_step hw hl' s0) (128 / 2 ^ layer.toNat) 0 s P
     (by rw [show ((128 : UInt64) >>> layer).toNat = 128 / 2 ^ layer.toNat from shr_toNat 128 hl'];
         exact Nat.zero_add _) h
-  rw [invNttLayers.eq_1 w Z layer, dite_pos' hl, bind_ok e]
+  rw [invNttLayers.eq_1 w layer, dite_pos' hl, bind_ok e]
   refine ⟨s', rfl, ?_⟩
   unfold invNttLayer
   rw [List.range_eq_range']
@@ -600,16 +526,15 @@ theorem invNtt_eq (P : Poly) : MlDsa.invNtt P =
     ((List.range' 0 8).foldl invNttLayer P).map fun c => MlDsa.NTT_INV_F * c % q := by
   rw [← List.range_eq_range']; rfl
 
-theorem invNtt_spec (w Z : UInt64) (hw : w.toNat + 1024 ≤ 2 ^ 64) (hZ : Z.toNat + 1024 ≤ 2 ^ 64)
-    (hd : w.toNat + 1024 ≤ Z.toNat ∨ Z.toNat + 1024 ≤ w.toNat) (s : SvmState) (P : Poly)
-    (hP : PolyIs s w P) (hr : Reduced P) (hz : ZetasIs s Z) :
-    ∃ s', MlDsaProgram.invNtt w Z s = .ok () s' ∧ PolyIs s' w (MlDsa.invNtt P) ∧
+theorem invNtt_spec (w : UInt64) (hw : w.toNat + 1024 ≤ 2 ^ 64) (s : SvmState) (P : Poly)
+    (hP : PolyIs s w P) (hr : Reduced P) :
+    ∃ s', MlDsaProgram.invNtt w s = .ok () s' ∧ PolyIs s' w (MlDsa.invNtt P) ∧
       Reduced (MlDsa.invNtt P) ∧ Outside w 1024 s s' := by
   obtain ⟨s1, e1, h1⟩ :=
-    loop_run (invNttLayers w Z) 8 (fun s' P => InPlace s s' w P) invNttLayer
+    loop_run (invNttLayers w) 8 (fun s' P => InPlace s s' w P) invNttLayer
     (fun s => by
       rw [invNttLayers.eq_1, dite_neg' (Nat.lt_irrefl _ ∘ UInt64.lt_iff_toNat_lt.mp)]; rfl)
-    (invNttLayers_step hw hZ hd s hz) 8 0 s P rfl ⟨hP, hr, fun _ _ => rfl⟩
+    (invNttLayers_step hw s) 8 0 s P rfl ⟨hP, hr, fun _ _ => rfl⟩
   obtain ⟨s2, e2, h2⟩ := loop_run (scale w) 256 (fun s' P => InPlace s s' w P)
     (fun A j => A.set! j (MlDsa.NTT_INV_F * A[j]! % q))
     (fun s => by rw [scale.eq_1, dite_neg' (Nat.lt_irrefl _ ∘ UInt64.lt_iff_toNat_lt.mp)]; rfl)

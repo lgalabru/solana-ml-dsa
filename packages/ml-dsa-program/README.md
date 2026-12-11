@@ -6,7 +6,7 @@ lean-svm. Each definition names the FIPS 204 or FIPS 202 algorithm it implements
 | Module | What |
 |---|---|
 | `MlDsaProgram.Keccak` | Keccak-f[1600] and a byte-at-a-time SHAKE sponge on the heap |
-| `MlDsaProgram.Poly` | The zetas table, NTT and NTT⁻¹ in place, on `u32` coefficients |
+| `MlDsaProgram.Poly` | The zetas table (read-only data), NTT and NTT⁻¹ in place, on `u32` coefficients |
 | `MlDsaProgram.Verifier` | Sampling, decoding, hints, verification and the instructions |
 
 | Tag | Instruction | Accounts | Data after the tag |
@@ -26,12 +26,12 @@ Two kinds of account, both laid out as lean-svm's upload buffer (`LeanSVM.Upload
 - **The key account** (magic `MLDK`, 21,904 bytes) holds a `u64` bitmask of prepared rows, the
   public key, `tr = H(pk, 64)`, and the four rows of `Â` with `NTT(t1[r] · 2^d)` after each, as
   `u32` coefficients. `InitKey` claims it and stores `pk` and `tr`; `PrepareRow r` computes row
-  `r` (about 333,000 compute units); `Verify` refuses a key whose four bits are not all set.
+  `r` (about 321,000 compute units); `Verify` refuses a key whose four bits are not all set.
 
 Create either account and claim it in the same transaction, so nobody can claim it in between.
 
-Working memory is the program heap: the sponge (448 bytes), the zetas table, `ĉ`, `ẑ`, a row
-accumulator, `w1Encode`'s output, `μ`, the hint and a few words, 9,584 bytes of the 32 KiB
+Working memory is the program heap: the sponge (448 bytes), `ĉ`, `ẑ`, a row accumulator,
+`w1Encode`'s output, `μ`, the hint and a few words, 8,560 bytes of the 32 KiB
 Solana maps.
 
 Custom errors (`svm_errors MlDsaError`): `1` invalid signature, `2` write out of bounds, `3`

@@ -104,7 +104,7 @@ theorem squeezed_byte (seed : Shake.Bytes) (k : Nat) (hk : k < SAMPLE_IN_BALL_BY
   rw [squeezeByte_at 136 (Or.inl rfl) seed k _ hk, H_eq, List.getElem!_toArray]
 
 /-- The address of the byte count. -/
-theorem CONSUMED_toNat : Heap.CONSUMED.toNat = 12884911464 := rfl
+theorem CONSUMED_toNat : Heap.CONSUMED.toNat = 12884910440 := rfl
 
 /-- The store of the byte count: the sponge and everything outside the count's word stay. -/
 theorem storeConsumed (s : SvmState) (v : UInt64) {st : Stream} (hs : SpongeIs 136 s st) :
@@ -233,7 +233,7 @@ theorem ballLoop_spec (seed : Shake.Bytes) (c : UInt64) (hc : c.toNat + 1024 ≤
       | none => ∃ s', ballLoop SP c signs i s = .err MlDsaError.invalidSignature.err s' := by
   have hn : MlDsa.n = 256 := rfl
   have htau : ML_DSA_44.tau = 39 := rfl
-  have hS : Heap.SIGNS.toNat = 12884911456 := rfl
+  have hS : Heap.SIGNS.toNat = 12884910432 := rfl
   have hSP := SP_toNat
   intro fuel
   induction fuel with
@@ -369,8 +369,8 @@ theorem sampleInBall_spec (cTilde c : UInt64) (hct : cTilde.toNat + 32 ≤ 2 ^ 6
     | some C => ∃ s', MlDsaProgram.sampleInBall cTilde c s = .ok () s' ∧ PolyIs s' c C ∧
         BallFrame c s s'
     | none => ∃ s', MlDsaProgram.sampleInBall cTilde c s = .err MlDsaError.invalidSignature.err s' := by
-  have hS : Heap.SIGNS.toNat = 12884911456 := rfl
-  have hE : Heap.END.toNat = 12884911472 := rfl
+  have hS : Heap.SIGNS.toNat = 12884910432 := rfl
+  have hE : Heap.END.toNat = 12884910448 := rfl
   have hSP := SP_toNat
   have hr : Keccak.RATE_256.toNat = 136 ∨ Keccak.RATE_256.toNat = 168 := Or.inl rfl
   have hr' : Keccak.RATE_256.toNat = 136 := rfl

@@ -86,10 +86,10 @@ theorem AccInputs.frame {s s' : SvmState} {row : UInt64} {Ai Zs : List Poly} {C 
     (h : AccInputs s row Ai Zs C T) (hrow : Heap.END.toNat ≤ row.toNat)
     (hrow2 : row.toNat + 5120 ≤ 2 ^ 64) (hm : m ≤ 1792) (hf : Outside Heap.ACC m s s') :
     AccInputs s' row Ai Zs C T := by
-  have hA : Heap.ACC.toNat = 12884908544 := by decide
-  have hE : Heap.END.toNat = 12884911472 := by decide
-  have hZ : Heap.Z_HAT.toNat = 12884904448 := by decide
-  have hC : Heap.C_HAT.toNat = 12884903424 := by decide
+  have hA : Heap.ACC.toNat = 12884907520 := by decide
+  have hE : Heap.END.toNat = 12884910448 := by decide
+  have hZ : Heap.Z_HAT.toNat = 12884903424 := by decide
+  have hC : Heap.C_HAT.toNat = 12884902400 := by decide
   have hr : ∀ t : Nat, t ≤ 4 → (row + (1024 * t).toUInt64).toNat = row.toNat + 1024 * t := fun t ht => by
     rw [UInt64.toNat_add, toUInt64_toNat (by omega)]; omega
   have hz : ∀ t : Nat, t < 4 → (Heap.Z_HAT + (1024 * t).toUInt64).toNat = Heap.Z_HAT.toNat + 1024 * t :=
@@ -116,7 +116,7 @@ theorem accumulate_spec (row : UInt64) (hrow : Heap.END.toNat ≤ row.toNat)
       ∃ s', accumulate Heap.ACC row j s = .ok () s' ∧
         (∀ t, j.toNat ≤ t → t < 256 → coeff s' Heap.ACC t = (rowSpec Ai Zs C T)[t]!) ∧
         (∀ t, t < j.toNat → coeff s' Heap.ACC t = coeff s Heap.ACC t) ∧ Outside Heap.ACC 1024 s s' := by
-  have hA : Heap.ACC.toNat = 12884908544 := by decide
+  have hA : Heap.ACC.toNat = 12884907520 := by decide
   intro m
   induction m with
   | zero =>
